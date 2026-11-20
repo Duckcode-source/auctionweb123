@@ -117,6 +117,7 @@ const categories = [
 const favoriteStorageKey = 'found-saved-lots'
 const auctionStorageKey = 'found-demo-auction-state'
 const createdLotsStorageKey = 'found-created-lots'
+const verificationStorageKey = 'found-verifications'
 const minimumBidIncrement = 25
 
 const productDetails = {
@@ -355,6 +356,21 @@ function loadCreatedLots() {
   }
 }
 
+function loadVerifications() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(verificationStorageKey) || '[]')
+    return Array.isArray(stored) ? stored.filter((item) =>
+      Number.isSafeInteger(item?.lotId)
+      && typeof item.provider === 'string'
+      && typeof item.certificateNumber === 'string'
+      && ['pending', 'verified', 'rejected'].includes(item.status),
+    ) : []
+  } catch (error) {
+    console.warn('Unable to load verification records.', error)
+    return []
+  }
+}
+
 function formatRemaining(seconds, t, language) {
   if (seconds <= 0) return t.ended
   const numberFormat = new Intl.NumberFormat(localeByLanguage[language] || 'en-US', {
@@ -477,6 +493,8 @@ function ProductDetail({
   onFavorite,
   onBid,
   onSignIn,
+  verification,
+  onVerificationReview,
   t,
   language,
 }) {
@@ -522,6 +540,30 @@ function ProductDetail({
           <h1>{lot.title}</h1>
           <div className="product-condition">{lot.condition}</div>
           <p className="product-description">{detail.description}</p>
+
+          {verification && (
+            <section className={`product-verification verification-${verification.status}`}>
+              <div className="verification-heading">
+                <Icon name="shield" size={17} />
+                <strong>{verification.status === 'verified'
+                  ? t.verificationVerified
+                  : verification.status === 'rejected'
+                    ? t.verificationRejected
+                    : t.verificationPending}</strong>
+              </div>
+              <p>{t.verificationProvider}: <strong>{verification.provider}</strong></p>
+              <p>{t.certificateNumber}: <strong>{verification.certificateNumber}</strong></p>
+              {verification.certificateUrl && (
+                <a href={verification.certificateUrl} rel="noreferrer" target="_blank">{t.viewCertificate}</a>
+              )}
+              {verification.status === 'pending' && onVerificationReview && (
+                <div className="verification-review-actions">
+                  <button onClick={() => onVerificationReview(verification.lotId, 'verified')} type="button">{t.approveVerification}</button>
+                  <button onClick={() => onVerificationReview(verification.lotId, 'rejected')} type="button">{t.rejectVerification}</button>
+                </div>
+              )}
+            </section>
+          )}
 
           <div className="product-seller">
             <div className="seller-avatar">{lot.seller.slice(0, 1)}</div>
@@ -792,6 +834,10 @@ function CreateAuction({ onCreate, t }) {
   const [image, setImage] = useState('')
   const [startingBid, setStartingBid] = useState('')
   const [durationHours, setDurationHours] = useState('72')
+  const [verificationRequested, setVerificationRequested] = useState(false)
+  const [provider, setProvider] = useState('')
+  const [certificateNumber, setCertificateNumber] = useState('')
+  const [certificateUrl, setCertificateUrl] = useState('')
   const [error, setError] = useState('')
 
   function handleSubmit(event) {
@@ -799,6 +845,10 @@ function CreateAuction({ onCreate, t }) {
     const bid = Number(startingBid)
     if (!Number.isSafeInteger(bid) || bid < 1) {
       setError(t.startingBidError)
+      return
+    }
+    if (verificationRequested && (!provider.trim() || !certificateNumber.trim())) {
+      setError(t.verificationFieldsError)
       return
     }
 
@@ -810,6 +860,10 @@ function CreateAuction({ onCreate, t }) {
       image: image.trim(),
       startingBid: bid,
       durationHours: Number(durationHours),
+      verificationRequested,
+      provider: provider.trim(),
+      certificateNumber: certificateNumber.trim(),
+      certificateUrl: certificateUrl.trim(),
     })
   }
 
@@ -861,6 +915,35 @@ function CreateAuction({ onCreate, t }) {
             </select>
           </label>
         </div>
+        <fieldset className="verification-request">
+          <label className="verification-toggle">
+            <input
+              checked={verificationRequested}
+              onChange={(event) => { setVerificationRequested(event.target.checked); setError('') }}
+              type="checkbox"
+            />
+            <span>
+              <strong>{t.requestVerification}</strong>
+              <small>{t.requestVerificationHelp}</small>
+            </span>
+          </label>
+          {verificationRequested && (
+            <div className="verification-fields">
+              <label>
+                {t.verificationProvider}
+                <input maxLength={80} onChange={(event) => setProvider(event.target.value)} placeholder={t.verificationProviderPlaceholder} required value={provider} />
+              </label>
+              <label>
+                {t.certificateNumber}
+                <input maxLength={120} onChange={(event) => setCertificateNumber(event.target.value)} required value={certificateNumber} />
+              </label>
+              <label>
+                {t.certificateUrl}
+                <input onChange={(event) => setCertificateUrl(event.target.value)} placeholder="https://…" type="url" value={certificateUrl} />
+              </label>
+            </div>
+          )}
+        </fieldset>
         {error && <p className="bid-form-error" role="alert">{error}</p>}
         <button className="profile-action create-auction-submit" type="submit">{t.publishAuction}</button>
         <p className="profile-demo-note">{t.createAuctionDemoNote}</p>
@@ -1032,6 +1115,7 @@ function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const [customLots, setCustomLots] = useState(loadCreatedLots)
+  const [verifications, setVerifications] = useState(loadVerifications)
   const allLots = useMemo(() => [...lots, ...customLots], [customLots])
   const [language, setLanguage] = useState(() => {
     const savedLanguage = window.localStorage.getItem('found-language')
@@ -1106,6 +1190,14 @@ function App() {
       console.error('Unable to save your demo auctions.', error)
     }
   }, [customLots])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(verificationStorageKey, JSON.stringify(verifications))
+    } catch (error) {
+      console.error('Unable to save verification records.', error)
+    }
+  }, [verifications])
 
   useEffect(() => {
     if ((isProfile || isCreateAuction) && !signedInUser) {
@@ -1248,6 +1340,7 @@ function App() {
       sellerEmail: signedInEmail,
       badge: 'NEW',
       condition: values.condition,
+      verificationRequested: values.verificationRequested,
       detail: {
         description: values.description,
         story: t.sellerStory(signedInUser),
@@ -1260,6 +1353,16 @@ function App() {
     }
 
     setCustomLots((current) => [...current, newLot])
+    if (values.verificationRequested) {
+      setVerifications((current) => [...current, {
+        lotId: id,
+        provider: values.provider,
+        certificateNumber: values.certificateNumber,
+        certificateUrl: values.certificateUrl,
+        status: 'pending',
+        submittedAt: now.toISOString(),
+      }])
+    }
     setRemainingTimes((current) => ({ ...current, [id]: durationSeconds }))
     setAuctionState((current) => ({
       bids: { ...current.bids, [id]: values.startingBid },
@@ -1275,6 +1378,15 @@ function App() {
     setSignedInEmail(email || '')
     navigate(location.state?.from || '/', { replace: true })
     setToast(t.welcomeToast(name || t.noUser))
+  }
+
+  function reviewVerification(lotId, status) {
+    setVerifications((current) => current.map((item) =>
+      item.lotId === lotId
+        ? { ...item, status, reviewedAt: new Date().toISOString(), reviewedBy: signedInUser }
+        : item,
+    ))
+    setToast(status === 'verified' ? t.verificationApprovedToast : t.verificationRejectedToast)
   }
 
   function closeAuthentication() {
@@ -1436,6 +1548,8 @@ function App() {
             key={currentProduct.id}
             lot={displayedProduct}
             remainingSeconds={remainingTimes[currentProduct.id]}
+            verification={verifications.find((item) => item.lotId === currentProduct.id)}
+            onVerificationReview={reviewVerification}
             onBid={() => openBid(currentProduct.id)}
             onFavorite={() => toggleFavorite(currentProduct.id)}
             onSignIn={() => openAuth('signup')}
