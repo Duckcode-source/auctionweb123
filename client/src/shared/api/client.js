@@ -19,7 +19,8 @@ export async function api(path, body, options = {}) {
   try {
     response = await fetch(`${API_URL}/api/${path}`, {
       method: options.method || (body === undefined ? "GET" : "POST"),
-      signal: options.signal || AbortSignal.timeout(15000),
+      signal:
+        options.signal || AbortSignal.timeout(Number(import.meta.env.VITE_API_TIMEOUT_MS) || 15000),
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),

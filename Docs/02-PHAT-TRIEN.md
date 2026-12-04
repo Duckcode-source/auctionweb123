@@ -202,3 +202,19 @@ npm.cmd run db:report
 Lệnh tạo lại [tài liệu DB](./04-CO-SO-DU-LIEU.md), bản Word `04-CO-SO-DU-LIEU.docx`, `assets/erd.png`, `assets/erd.svg` và mã sơ đồ `.dot`. Nếu có bảng/cột mới, bổ sung giải thích tại `scripts/docs/table-descriptions.mjs` để tài liệu không xuất ra tên cột mà thiếu ý nghĩa.
 
 Danh sách API lấy từ bảng route thực qua `npm.cmd run docs:api`. Khi thêm API, bổ sung mô tả tại `scripts/docs/api-descriptions.mjs`. API chi tiết nằm ở [03-API.md](./03-API.md).
+
+## 10. Deploy bản demo miễn phí từ nhánh chưa merge
+
+File `render.yaml` ở gốc nhánh BE mô tả ba dịch vụ: API Express, giao diện tĩnh React và PostgreSQL 17. API và DB chọn Free, giao diện dùng Static Site miễn phí. Tất cả source lấy từ fork `haudoduc-arch/auctionweb123`: BE ở `feature/backend-setup`, FE ở `feature/frontend-integration`. Các PR vẫn có thể chờ review trong khi bản demo đang chạy.
+
+Mở [Deploy trên Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fhaudoduc-arch%2Fauctionweb123%2Ftree%2Ffeature%2Fbackend-setup), đăng nhập và xem lại ba dịch vụ trước khi bấm tạo. Nếu màn hình yêu cầu chọn nhánh chứa Blueprint, chọn `feature/backend-setup`, đường dẫn `render.yaml`. Nhập `SEED_PASSWORD` ít nhất 12 ký tự; đây là mật khẩu các tài khoản mẫu và không được ghi vào Git. Kiểm tra API và PostgreSQL đều là **Free**, tránh chọn nâng cấp trả phí.
+
+Khi khởi động, API chạy migration trước rồi mới nhận request. Cờ `ALLOW_REMOTE_DEMO_SEED=true` cho phép script thêm bộ sản phẩm, tài khoản, ví và lịch sử mẫu vào DB demo Render. Script không reset DB, không thay mật khẩu tài khoản đã tồn tại và không cộng tiền mẫu lặp khi khởi động lại. Sau lần chạy thành công có thể đặt cờ này thành `false` để giảm thời gian khởi động. Cờ này không tự cho phép seed các DB online khác ngoài môi trường Render.
+
+Sau khi Render báo Live, mở trang giao diện và kiểm tra URL thực tế. Render có thể thêm hậu tố nếu tên đã được sử dụng. Khi đó, sửa `CORS_ORIGINS` và `FRONTEND_URL` của API thành URL giao diện thực tế, lưu và deploy lại API; đồng thời cập nhật hai giá trị đó trong Blueprint để lần sync sau giữ đúng cấu hình. `VITE_API_URL` của FE được lấy từ URL công khai của API qua tham chiếu dịch vụ. Mỗi lần đổi biến `VITE_`, cần build lại FE.
+
+Kiểm tra `https://<api-public>/api/health` trước, rồi thử đăng nhập bằng `buyer@auction.local`, mở chi tiết sản phẩm, nạp tiền demo, đặt cọc và trả giá từ hai trình duyệt. Tài khoản quản trị là `admin@auction.local`; tất cả dùng `SEED_PASSWORD` đã nhập lúc tạo. Tiền demo chỉ phục vụ đồ án. VNPAY vẫn chưa hoạt động nếu chưa có mã merchant và khóa Sandbox; cấu hình `VNPAY_RETURN_URL` theo URL API công khai khi được cấp thông tin.
+
+Gói Free có giới hạn: API ngủ khi không nhận lưu lượng trong 15 phút, lần truy cập tiếp theo có thể chờ khoảng một phút. FE đặt thời gian chờ request 75 giây khi chạy trên Render. Worker chốt phiên cũng dừng trong lúc API ngủ và xử lý tiếp khi dịch vụ thức dậy; việc chấp nhận lượt trả giá vẫn kiểm tra hạn ở DB. Mở website trước buổi demo và giữ phòng đấu giá hoạt động. PostgreSQL Free hết hạn sau 30 ngày, phù hợp đợt demo một tuần nhưng cần xuất dữ liệu trước khi hết hạn.
+
+Tham khảo [Blueprint của Render](https://render.com/docs/blueprint-spec) và [giới hạn Free](https://render.com/docs/free). Việc có file cấu hình và push source chưa có nghĩa đã có URL chạy thật; cần hoàn tất bước tạo dịch vụ trong tài khoản Render và kiểm tra trạng thái Live.
