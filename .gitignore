@@ -24,3 +24,7 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Browser test artifacts
+client/test-results/
+client/playwright-report/

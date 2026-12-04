@@ -1,0 +1,220 @@
+﻿# Hướng dẫn chạy và phát triển
+
+Tài liệu dành cho người mới nhận source. Nếu chưa rõ website hoạt động ra sao, hãy đọc [tổng quan](./01-TONG-QUAN.md) trước.
+
+## 1. Source nằm ở đâu?
+
+| Phần                  | Thư mục đang sử dụng                      | Nhánh                   |
+| --------------------- | ----------------------------------------- | ----------------------- |
+| Backend, viết tắt BE  | `D:/Source/do-an/BE/auctionweb123/server` | `feature/backend-setup` |
+| Frontend, viết tắt FE | `D:/Source/do-an/FE/auctionweb123/client` | `main`                  |
+
+BE xử lý tài khoản, quy tắc đấu giá và dữ liệu. FE là các màn hình người dùng nhìn thấy. Thư mục `client` còn nằm trong repo BE là bản giao diện cũ; giao diện đã nối API nằm trong repo FE ở dòng thứ hai.
+
+## 2. Cần chuẩn bị gì?
+
+- Node.js 24 và npm.
+- Docker Desktop để chạy PostgreSQL local.
+- Trình duyệt Chrome nếu chạy bộ kiểm thử giao diện trên Windows.
+
+Trên PowerShell, dùng `npm.cmd` nếu máy chặn file `npm.ps1`.
+
+## 3. Khởi động lần đầu
+
+### Bước 1: Chạy cơ sở dữ liệu
+
+Mở terminal tại `BE/auctionweb123`:
+
+```powershell
+docker compose up -d db
+```
+
+PostgreSQL local được mở ở cổng `55432`. Cấu hình kết nối mẫu nằm trong `server/.env.example`.
+
+### Bước 2: Chuẩn bị backend
+
+```powershell
+cd server
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+npm.cmd ci
+npm.cmd run db:migrate:deploy
+npm.cmd run db:seed
+npm.cmd run dev
+```
+
+Trong `.env`, điền `DATABASE_URL` đúng với DB của bạn. Lệnh migration tạo/cập nhật cấu trúc bảng. Lệnh seed thêm danh mục và tài khoản dùng để chạy thử. Lệnh dev chạy API ở cổng `5000`; có thể mở `http://localhost:5000/api/health` để kiểm tra.
+
+Nếu source đã có `.env`, giữ cấu hình hiện có. Không đưa mật khẩu DB hoặc khóa cổng thanh toán vào Git.
+
+### Bước 3: Chạy frontend
+
+Mở terminal khác tại `FE/auctionweb123/client`:
+
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
+
+Mở `http://127.0.0.1:5173`. FE mặc định gọi API ở `http://localhost:5000`. Muốn đổi địa chỉ này, cấu hình `VITE_API_URL` theo `.env.example` của FE và khởi động lại Vite.
+
+## 4. Các biến cấu hình chính
+
+| Biến ở BE         | Dùng để làm gì?                                                     |
+| ----------------- | ------------------------------------------------------------------- |
+| PORT              | Cổng API, mặc định 5000.                                            |
+| DATABASE_URL      | Địa chỉ PostgreSQL và thông tin kết nối.                            |
+| CORS_ORIGINS      | Những địa chỉ giao diện được phép gọi API, cách nhau bằng dấu phẩy. |
+| ENABLE_DEMO_TOPUP | Đặt `true` để cho nạp tiền giả phục vụ chạy thử.                    |
+| SEED_PASSWORD     | Mật khẩu dùng khi script tạo tài khoản mẫu mới.                     |
+| FRONTEND_URL      | Địa chỉ giao diện để quay về sau thanh toán sandbox.                |
+| VNPAY_TMN_CODE    | Mã website thử nghiệm do VNPAY cấp.                                 |
+| VNPAY_HASH_SECRET | Khóa bí mật dùng để ký và kiểm tra thông báo của VNPAY.             |
+| VNPAY_RETURN_URL  | Địa chỉ BE nhận lượt trình duyệt quay về từ VNPAY.                  |
+
+## 5. Tài khoản và dữ liệu mẫu
+
+Mật khẩu tài khoản mẫu mới lấy từ `SEED_PASSWORD`, không được ghi cố định trong tài liệu này. Seed lại không đổi mật khẩu tài khoản đã tồn tại.
+
+| Tài khoản                                                   | Mục đích chạy thử                                     |
+| ----------------------------------------------------------- | ----------------------------------------------------- |
+| admin@auction.local                                         | Duyệt phiên, xác minh và xem báo cáo.                 |
+| seller@auction.local                                        | Tạo và theo dõi phiên bán.                            |
+| buyer@auction.local, buyer2@auction.local                   | Mở hai trình duyệt để xem giá cập nhật qua lại.       |
+| demo.seller.1@auction.local đến demo.seller.6@auction.local | Người bán theo sáu danh mục trong bộ dữ liệu mở rộng. |
+| demo.buyer.1@auction.local đến demo.buyer.5@auction.local   | Người mua đã xác minh trong bộ dữ liệu mở rộng.       |
+| demo.buyer.6@auction.local                                  | Người mua chưa xác minh, dùng thử luồng quản trị.     |
+
+Để thêm bộ dữ liệu trình diễn, chạy trong `server`:
+
+```powershell
+npm.cmd run db:seed:demo
+```
+
+Một đợt có 48 sản phẩm/phiên, 96 ảnh, 234 lượt trả giá và 12 đơn mẫu. Trạng thái phiên thay đổi theo thời gian thực nên số phiên đang mở không giữ nguyên sau ngày tạo. Tên và ảnh chỉ dùng minh họa.
+
+Cùng đợt mặc định `showcase-v1`, chạy lại không nhân đôi dữ liệu. Muốn tạo thêm đợt mới:
+
+```powershell
+npm.cmd run db:seed:demo -- --batch=dot-2
+```
+
+Các người mua đã xác minh thuộc bộ mẫu được cấp 100 triệu đồng demo một lần. Script không reset số dư và không cấp lại tiền cho cùng tài khoản ở mỗi đợt. Nếu hết tiền demo thì nạp thêm từ giao diện ví. Script dữ liệu mở rộng chỉ chạy với DB local.
+
+## 6. Hiểu cấu trúc code
+
+### Backend: mỗi tầng làm một việc
+
+```text
+server/src/
+  routes/         Địa chỉ API và quyền được sử dụng
+  controllers/    Nhận dữ liệu gửi lên, gọi nghiệp vụ, trả kết quả
+  services/       Điều phối việc cần làm
+  repositories/   Đọc/ghi DB và giữ các thao tác tiền trong cùng giao dịch
+  domain/         Quy tắc giá, thời gian và quy chế đấu giá
+  validators/     Kiểm tra kiểu và giới hạn dữ liệu
+  config/         Kết nối DB, Prisma và cấu hình CORS
+  realtime/       Kết nối Socket.IO, gửi tín hiệu cập nhật
+  workers/        Tự chốt phiên và xử lý đơn quá hạn
+```
+
+Ví dụ, khi bấm trả giá: route xác định API → controller đọc số tiền → service gọi nghiệp vụ → repository kiểm tra và ghi DB. Điều kiện phụ thuộc vào giá hiện tại được kiểm tra trong giao dịch DB sau khi khóa phiên, để hai người cùng trả giá không ghi đè nhau.
+
+Những file nên bắt đầu đọc:
+
+| Việc muốn tìm                  | File hoặc nhóm file                                                    |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| API được mở ra ngoài           | `src/routes/index.js`, `src/routes/express-router.js`                  |
+| Danh sách và chi tiết sản phẩm | `catalog.controller.js`, `catalog.service.js`, `catalog.repository.js` |
+| Kiểm tra và ghi giá            | `domain/auction-rules.js`, `realtime-bid.repository.js`                |
+| Giữ/hoàn cọc                   | `deposit.repository.js`, `auction-settlement.repository.js`            |
+| Trả tiền đơn và xử lý quá hạn  | `order-payment.repository.js`, `auction-lifecycle.repository.js`       |
+| Nạp VNPAY                      | `payments/vnpay.js`, `topup.service.js`, `topup.repository.js`         |
+
+`realtime-auction.repository.js` và thư mục `lib` chỉ chuyển tiếp một số import cũ. Nghiệp vụ mới nằm ở những module chuyên trách, tránh duy trì nhiều bản sao.
+
+### Frontend: tổ chức theo trang và Duck
+
+```text
+client/src/
+  app/                    Ghép layout, điều hướng và phiên đăng nhập
+  pages/
+    home/                 Trang khám phá
+    product-detail/       Phòng đấu giá và chi tiết sản phẩm
+    create-auction/       Form người bán đăng sản phẩm
+    dashboard/            Ví, đơn, lịch sử và quản trị
+    auth/                 Đăng nhập/đăng ký
+  features/notifications/ Thông báo dùng ở nhiều trang
+  components/ui/          Component dùng chung: Modal, Badge, Loading...
+  shared/                 Gọi HTTP, phiên đăng nhập, định dạng, ngôn ngữ, CSS
+```
+
+Mỗi trang có `index`, `api.js`, `duck.js`, `hooks/` và `components/`. Duck gom action, reducer và selector của tính năng; hook dùng `useReducer` để quản lý trạng thái và thực hiện yêu cầu API. Component riêng của trang nằm trong `components/` của chính trang đó. Chỉ component dùng chung mới nằm ở `src/components/ui`.
+
+Khi thêm chức năng, đặt API vào `api.js`, state/effect vào hook, thay đổi trạng thái vào Duck và phần hiển thị vào component của trang. Code có chú thích đầu file và chú thích các hàm quan trọng để người mới xác định được chỗ cần sửa.
+
+## 7. Thử VNPAY Sandbox
+
+Chưa có tài khoản sandbox thì để trống mã và khóa; nút VNPAY bị khóa, nạp demo vẫn chạy nếu được bật.
+
+Khi đã có tài khoản:
+
+1. Điền mã và khóa do VNPAY cấp trong `.env`, rồi khởi động lại BE.
+2. Cần một địa chỉ HTTPS công khai để VNPAY gửi thông báo về BE. Địa chỉ local chỉ dùng được trên máy của bạn.
+3. Đăng ký IPN URL là `https://<be-public>/api/payments/vnpay/ipn`. IPN là thông báo máy chủ VNPAY gửi cho máy chủ website.
+4. Đặt `VNPAY_RETURN_URL=https://<be-public>/api/payments/vnpay/return`; đặt `FRONTEND_URL` đúng với địa chỉ FE đang đăng nhập.
+5. Vào ví, tạo yêu cầu từ 5.000đ đến 100.000.000đ và dùng thông tin thử nghiệm do VNPAY cung cấp.
+
+Mở cổng trong cùng tab để giữ phiên đăng nhập khi quay về. Dùng nhất quán `localhost` hoặc `127.0.0.1` cho FE vì trình duyệt coi đây là hai địa chỉ khác nhau.
+
+Quay lại website chưa có nghĩa là tiền đã được cộng. Chỉ khi BE nhận IPN hợp lệ, kiểm chữ ký và lưu thành công thì ví mới tăng. IPN gửi lại nhiều lần không cộng lặp. Tham khảo [tài liệu chính thức VNPAY](https://sandbox.vnpayment.vn/apis/docs/faqs/).
+
+## 8. Format và kiểm tra
+
+Trong `server`:
+
+```powershell
+npm.cmd run format
+npm.cmd run format:check
+npm.cmd run check
+npm.cmd test
+```
+
+Trong `client`:
+
+```powershell
+npm.cmd run format
+npm.cmd run format:check
+npm.cmd run lint
+npm.cmd run build
+npm.cmd run test:e2e
+```
+
+Test BE cần DB local. Test giao diện cần BE, DB và Chrome; có thể chỉ định đường dẫn Chrome bằng `PLAYWRIGHT_CHROME`. Các test tự tạo dữ liệu riêng và dọn sau khi chạy. Nhóm kiểm thử hiện có 15 test BE và 6 kịch bản giao diện, bao gồm trả giá đồng thời, mất mạng, hoàn cọc, thanh toán, quản trị và đăng ký sớm.
+
+## 9. Cập nhật tài liệu và ảnh DB
+
+Sau khi đổi schema và áp dụng migration:
+
+```powershell
+npm.cmd run db:report
+```
+
+Lệnh tạo lại [tài liệu DB](./04-CO-SO-DU-LIEU.md), bản Word `04-CO-SO-DU-LIEU.docx`, `assets/erd.png`, `assets/erd.svg` và mã sơ đồ `.dot`. Nếu có bảng/cột mới, bổ sung giải thích tại `scripts/docs/table-descriptions.mjs` để tài liệu không xuất ra tên cột mà thiếu ý nghĩa.
+
+Danh sách API lấy từ bảng route thực qua `npm.cmd run docs:api`. Khi thêm API, bổ sung mô tả tại `scripts/docs/api-descriptions.mjs`. API chi tiết nằm ở [03-API.md](./03-API.md).
+
+## 10. Deploy bản demo miễn phí từ nhánh chưa merge
+
+File `render.yaml` ở gốc nhánh BE mô tả ba dịch vụ: API Express, giao diện tĩnh React và PostgreSQL 17. API và DB chọn Free, giao diện dùng Static Site miễn phí. Tất cả source lấy từ fork `haudoduc-arch/auctionweb123`: BE ở `feature/backend-setup`, FE ở `feature/frontend-integration`. Các PR vẫn có thể chờ review trong khi bản demo đang chạy.
+
+Mở [Deploy trên Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fhaudoduc-arch%2Fauctionweb123%2Ftree%2Ffeature%2Fbackend-setup), đăng nhập và xem lại ba dịch vụ trước khi bấm tạo. Nếu màn hình yêu cầu chọn nhánh chứa Blueprint, chọn `feature/backend-setup`, đường dẫn `render.yaml`. Nhập `SEED_PASSWORD` ít nhất 12 ký tự; đây là mật khẩu các tài khoản mẫu và không được ghi vào Git. Kiểm tra API và PostgreSQL đều là **Free**, tránh chọn nâng cấp trả phí.
+
+Khi khởi động, API chạy migration trước rồi mới nhận request. Cờ `ALLOW_REMOTE_DEMO_SEED=true` cho phép script thêm bộ sản phẩm, tài khoản, ví và lịch sử mẫu vào DB demo Render. Script không reset DB, không thay mật khẩu tài khoản đã tồn tại và không cộng tiền mẫu lặp khi khởi động lại. Sau lần chạy thành công có thể đặt cờ này thành `false` để giảm thời gian khởi động. Cờ này không tự cho phép seed các DB online khác ngoài môi trường Render.
+
+Sau khi Render báo Live, mở trang giao diện và kiểm tra URL thực tế. Render có thể thêm hậu tố nếu tên đã được sử dụng. Khi đó, sửa `CORS_ORIGINS` và `FRONTEND_URL` của API thành URL giao diện thực tế, lưu và deploy lại API; đồng thời cập nhật hai giá trị đó trong Blueprint để lần sync sau giữ đúng cấu hình. `VITE_API_URL` của FE được lấy từ URL công khai của API qua tham chiếu dịch vụ. Mỗi lần đổi biến `VITE_`, cần build lại FE.
+
+Kiểm tra `https://<api-public>/api/health` trước, rồi thử đăng nhập bằng `buyer@auction.local`, mở chi tiết sản phẩm, nạp tiền demo, đặt cọc và trả giá từ hai trình duyệt. Tài khoản quản trị là `admin@auction.local`; tất cả dùng `SEED_PASSWORD` đã nhập lúc tạo. Tiền demo chỉ phục vụ đồ án. VNPAY vẫn chưa hoạt động nếu chưa có mã merchant và khóa Sandbox; cấu hình `VNPAY_RETURN_URL` theo URL API công khai khi được cấp thông tin.
+
+Gói Free có giới hạn: API ngủ khi không nhận lưu lượng trong 15 phút, lần truy cập tiếp theo có thể chờ khoảng một phút. FE đặt thời gian chờ request 75 giây khi chạy trên Render. Worker chốt phiên cũng dừng trong lúc API ngủ và xử lý tiếp khi dịch vụ thức dậy; việc chấp nhận lượt trả giá vẫn kiểm tra hạn ở DB. Mở website trước buổi demo và giữ phòng đấu giá hoạt động. PostgreSQL Free hết hạn sau 30 ngày, phù hợp đợt demo một tuần nhưng cần xuất dữ liệu trước khi hết hạn.
+
+Tham khảo [Blueprint của Render](https://render.com/docs/blueprint-spec) và [giới hạn Free](https://render.com/docs/free). Việc có file cấu hình và push source chưa có nghĩa đã có URL chạy thật; cần hoàn tất bước tạo dịch vụ trong tài khoản Render và kiểm tra trạng thái Live.

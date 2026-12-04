@@ -1,5 +1,5 @@
-# Found frontend
+# Chạy giao diện Found
 
-This folder contains the Vite + React marketplace app. To install dependencies and start the development server, run `npm install` and `npm run dev` from this directory.
+Cài và chạy bằng npm ci rồi npm run dev. Chuẩn bị BE và DB theo [hướng dẫn phát triển](../Docs/02-PHAT-TRIEN.md).
 
-Project features, routes, development commands, demo limitations, and localization instructions are documented in [`../Docs/`](../Docs/README.md).
+Source theo Duck nằm trong src/pages. Component riêng đặt trong components của page; UI dùng chung ở src/components/ui. Xem [toàn bộ tài liệu](../Docs/README.md) để hiểu luồng đấu giá, API và cơ sở dữ liệu.

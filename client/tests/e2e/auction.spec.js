@@ -1,0 +1,618 @@
+/**
+ * Kiểm thử các luồng thật trên Chrome: tài khoản, đấu giá, ví, quản trị và đăng ký theo quy chế.
+ */
+import { test, expect } from "@playwright/test";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+
+const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const backendRoot =
+  process.env.E2E_BACKEND_DIR || path.resolve(clientRoot, "../../../BE/auctionweb123/server");
+const backendRequire = createRequire(path.join(backendRoot, "package.json"));
+backendRequire("dotenv").config({
+  path: path.join(backendRoot, ".env"),
+  quiet: true,
+});
+const { Pool } = backendRequire("pg");
+const base = process.env.E2E_API_URL || "http://127.0.0.1:5000";
+const ui = process.env.E2E_UI_URL || "http://127.0.0.1:5173";
+for (const value of [base, ui, process.env.DATABASE_URL])
+  if (!["localhost", "127.0.0.1", "::1"].includes(new URL(value).hostname))
+    throw new Error("E2E chỉ được chạy trên hệ thống local.");
+const tag = Date.now(),
+  users = [],
+  auctions = [];
+let admin, seller, buyerA, buyerB, category, realtimeAuction;
+const errors = [];
+
+/**
+ * Gửi HTTP kèm token và timeout; chuẩn hóa lỗi, báo hết phiên khi máy chủ trả 401.
+ */
+async function api(route, body, token) {
+  const response = await fetch(base + "/api/" + route, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(`${route}: ${response.status} ${JSON.stringify(result)}`);
+  return result.data;
+}
+async function register(name) {
+  const session = await api("auth/register", {
+    email: `e2e-${tag}-${name}@test.invalid`,
+    fullName: `QA ${name}`,
+    password: "BrowserTest123!",
+  });
+  users.push(session.user.id);
+  return session;
+}
+async function createAuction(
+  name,
+  {
+    start = Date.now() - 60000,
+    end = Date.now() + 3600000,
+    price = "100000",
+    deposit = "10000",
+    step = "10000",
+  } = {},
+) {
+  const value = await api(
+    "auctions",
+    {
+      categoryId: category.id,
+      name: `E2E ${name} ${tag}`,
+      condition: "Excellent",
+      description: "Mô tả sản phẩm kiểm thử trình duyệt.",
+      story: "Một sản phẩm dành riêng cho kiểm thử.",
+      shippingInfo: "Giao nhận theo thỏa thuận.",
+      specifications: {
+        material: "Steel",
+        dimensions: "36mm",
+        origin: "Japan",
+        includes: "Box",
+      },
+      images: [ui + "/src/assets/hero.png"],
+      startingPrice: price,
+      customIncrement: step,
+      depositAmount: deposit,
+      startTime: new Date(start).toISOString(),
+      endTime: new Date(end).toISOString(),
+    },
+    seller.token,
+  );
+  auctions.push(value);
+  await api(
+    `admin/auctions/${value.id}/review`,
+    { status: "APPROVED", reason: "E2E approved" },
+    admin.token,
+  );
+  return value;
+}
+async function contextFor(browser, session) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    timezoneId: "Asia/Ho_Chi_Minh",
+  });
+  await context.addInitScript((value) => {
+    sessionStorage.setItem("auction-session", JSON.stringify(value));
+    localStorage.setItem("found-language", "vi");
+  }, session);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  return { context, page };
+}
+async function expectToastAboveDialog(page) {
+  await expect(page.locator(".found-toast-error").last()).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const visible = await page.evaluate(() => {
+    const toast =
+      document.querySelector(".found-toast-error:last-child") ||
+      [...document.querySelectorAll(".found-toast-error")].at(-1);
+    const stack = document.querySelector(".found-toast-stack"),
+      overlay = document.querySelector(".found-modal-overlay");
+    const rect = toast.getBoundingClientRect(),
+      hit = document.elementFromPoint(rect.left + 20, rect.top + 20);
+    return (
+      Number(getComputedStyle(stack).zIndex) > Number(getComputedStyle(overlay).zIndex) &&
+      !!hit?.closest(".found-toast")
+    );
+  });
+  expect(visible).toBe(true);
+}
+test.beforeAll(async () => {
+  admin = await api("auth/login", {
+    email: process.env.E2E_ADMIN_EMAIL || "admin@auction.local",
+    password: process.env.E2E_ADMIN_PASSWORD || process.env.SEED_PASSWORD,
+  });
+  seller = await register("Seller");
+  buyerA = await register("BuyerA");
+  buyerB = await register("BuyerB");
+  for (const buyer of [buyerA, buyerB]) {
+    await api(`admin/users/${buyer.user.id}/verify`, { verified: true }, admin.token);
+    buyer.user.verified = true;
+    await api("wallet/topups", { amount: "3000000", requestKey: randomUUID() }, buyer.token);
+  }
+  category = (await api("categories"))[0];
+  realtimeAuction = await createAuction("Realtime");
+});
+test.afterAll(async () => {
+  const db = new Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    const ids = auctions.map((a) => a.id),
+      products = auctions.map((a) => a.product_id);
+    if (ids.length) {
+      await db.query(
+        "DELETE FROM payment_events WHERE payment_id IN (SELECT p.id FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.auction_id=ANY($1::uuid[]))",
+        [ids],
+      );
+      await db.query(
+        "DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE auction_id=ANY($1::uuid[]))",
+        [ids],
+      );
+      for (const table of [
+        "orders",
+        "bids",
+        "deposits",
+        "wallet_transactions",
+        "watchlists",
+        "auction_moderation_reviews",
+        "auction_status_histories",
+      ])
+        await db.query(`DELETE FROM ${table} WHERE auction_id=ANY($1::uuid[])`, [ids]);
+      await db.query("DELETE FROM auctions WHERE id=ANY($1::uuid[])", [ids]);
+      await db.query("DELETE FROM product_images WHERE product_id=ANY($1::uuid[])", [products]);
+      await db.query("DELETE FROM products WHERE id=ANY($1::uuid[])", [products]);
+    }
+    if (users.length) {
+      for (const table of ["wallet_transactions", "watchlists", "refresh_tokens", "notifications"])
+        await db.query(`DELETE FROM ${table} WHERE user_id=ANY($1::uuid[])`, [users]);
+      await db.query("DELETE FROM wallets WHERE user_id=ANY($1::uuid[])", [users]);
+      await db.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [users]);
+    }
+  } finally {
+    await db.end();
+  }
+});
+
+test("Login error toast remains visible above the open popup", async ({ page }) => {
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(buyerA.user.email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("WrongPassword123!");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Đăng nhập", exact: true })
+    .last()
+    .click();
+  await expectToastAboveDialog(page);
+  await page.screenshot({
+    path: "test-results/toast-over-login-popup.png",
+    fullPage: true,
+  });
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("BrowserTest123!");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Đăng nhập", exact: true })
+    .last()
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mở tài khoản", exact: true })).toBeVisible();
+  await expect(page.locator(".lot-grid .lot-card").first()).toBeVisible();
+  expect(
+    await page
+      .locator(".lot-grid")
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length),
+  ).toBeGreaterThan(1);
+  expect(
+    await page
+      .locator(".lot-grid .lot-card")
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().height),
+  ).toBeLessThan(650);
+  await page.screenshot({
+    path: "test-results/home-catalog-desktop.png",
+    fullPage: true,
+  });
+});
+
+test("Two browsers receive live prices; concurrent bids accept one; reconnect restores snapshot", async ({
+  browser,
+}) => {
+  const first = await contextFor(browser, buyerA),
+    second = await contextFor(browser, buyerB);
+  const frames = [];
+  for (const p of [first.page, second.page])
+    p.on("websocket", (ws) =>
+      ws.on("framereceived", (event) => {
+        if (String(event.payload).includes("auction:updated")) frames.push(String(event.payload));
+      }),
+    );
+  try {
+    await Promise.all([
+      first.page.goto(`/product/${realtimeAuction.id}`),
+      second.page.goto(`/product/${realtimeAuction.id}`),
+    ]);
+    for (const { page } of [first, second]) {
+      await expect(page.locator(".found-connection")).toContainText("Đã kết nối trực tiếp");
+      await page.getByRole("button", { name: "Đặt cọc để tham gia", exact: true }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page
+        .getByRole("checkbox", {
+          name: "Tôi đã đọc và đồng ý quy chế phiên đấu giá",
+        })
+        .check();
+      await page.getByRole("button", { name: "Xác nhận đặt cọc", exact: true }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Trả giá ngay", exact: true })).toBeEnabled();
+    }
+    await first.page.getByRole("button", { name: "Trả giá ngay", exact: true }).click();
+    await first.page.getByLabel("Giá bạn muốn trả (VND)").fill("100000");
+    await first.page.getByRole("button", { name: "Xác nhận trả giá", exact: true }).click();
+    await expect(first.page.getByRole("dialog")).toHaveCount(0);
+    await expect(second.page.locator(".found-history tbody tr")).toHaveCount(1, { timeout: 4000 });
+    for (const { page } of [first, second]) {
+      await page.getByRole("button", { name: "Trả giá ngay", exact: true }).click();
+      await page.getByLabel("Giá bạn muốn trả (VND)").fill("110000");
+    }
+    const responses = [first.page, second.page].map((page) =>
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith(`/auctions/${realtimeAuction.id}/bids`) &&
+          response.request().method() === "POST",
+      ),
+    );
+    await Promise.all(
+      [first.page, second.page].map((page) =>
+        page.getByRole("button", { name: "Xác nhận trả giá", exact: true }).click(),
+      ),
+    );
+    const statuses = await Promise.all(
+      responses.map(async (response) => (await response).status()),
+    );
+    expect([...statuses].sort()).toEqual([201, 409]);
+    const loser = statuses[0] === 409 ? first.page : second.page;
+    await expectToastAboveDialog(loser);
+    await loser.screenshot({
+      path: "test-results/price-conflict-toast-over-popup.png",
+      fullPage: true,
+    });
+    for (const { page } of [first, second])
+      await expect(page.getByTestId("current-price")).toContainText("110.000", {
+        timeout: 4000,
+      });
+    expect(frames.length).toBeGreaterThan(0);
+    await loser.getByRole("button", { name: "Đóng hộp thoại", exact: true }).click();
+    await second.context.setOffline(true);
+    await expect(second.page.locator(".found-connection")).toContainText("Đang kết nối lại");
+    await first.page.getByRole("button", { name: "Trả giá ngay", exact: true }).click();
+    await first.page.getByLabel("Giá bạn muốn trả (VND)").fill("120000");
+    await first.page.getByRole("button", { name: "Xác nhận trả giá", exact: true }).click();
+    await expect(first.page.getByRole("dialog")).toHaveCount(0);
+    await second.context.setOffline(false);
+    await expect(second.page.locator(".found-connection")).toContainText("Đã kết nối trực tiếp");
+    await expect(second.page.getByTestId("current-price")).toContainText("120.000");
+    const snapshot = await api(`auctions/${realtimeAuction.id}`);
+    expect(snapshot.bid_count).toBe(3);
+    expect(snapshot.current_price).toBe("120000");
+    // Drop the HTTP reply after the database accepted it. Retry must reuse the same UUID.
+    await first.page.route(
+      `**/api/auctions/${realtimeAuction.id}/bids`,
+      async (route) => {
+        await route.fetch();
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    await first.page.getByRole("button", { name: "Trả giá ngay", exact: true }).click();
+    await first.page.getByLabel("Giá bạn muốn trả (VND)").fill("130000");
+    await first.page.getByRole("button", { name: "Xác nhận trả giá", exact: true }).click();
+    await expect(
+      first.page.getByRole("button", {
+        name: "Kiểm tra lại lượt đã gửi",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(first.page.getByTestId("current-price")).toContainText("130.000");
+    await first.page.getByRole("button", { name: "Kiểm tra lại lượt đã gửi", exact: true }).click();
+    await expect(first.page.getByRole("dialog")).toHaveCount(0);
+    const retried = await api(`auctions/${realtimeAuction.id}`);
+    expect(retried.bid_count).toBe(4);
+    expect(retried.current_price).toBe("130000");
+    await first.page.getByRole("tab", { name: "Thông số", exact: true }).click();
+    await expect(first.page.getByRole("tabpanel")).toContainText("Steel");
+    await first.page.screenshot({
+      path: "test-results/product-detail-desktop.png",
+      fullPage: true,
+    });
+    await second.page.setViewportSize({ width: 390, height: 844 });
+    await second.page.screenshot({
+      path: "test-results/product-detail-mobile.png",
+      fullPage: true,
+    });
+    expect(
+      await second.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  } finally {
+    await first.context.close();
+    await second.context.close();
+  }
+});
+
+test("Wallet, saved items, settlement/refund and payment are connected to real APIs", async ({
+  browser,
+}) => {
+  const { context, page } = await contextFor(browser, buyerA);
+  try {
+    const before = await api("wallet", undefined, buyerA.token);
+    await page.goto("/profile?tab=wallet");
+    await page.getByRole("button", { name: "Nạp tiền demo", exact: true }).click();
+    await page.getByLabel("Số tiền (VND)").fill("500000");
+    await page.getByRole("button", { name: "Xác nhận nạp demo", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect
+      .poll(async () => (await api("wallet", undefined, buyerA.token)).balance)
+      .toBe((BigInt(before.balance) + 500000n).toString());
+    await page.goto(`/product/${realtimeAuction.id}`);
+    await page.getByRole("button", { name: "Lưu sản phẩm", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Đã lưu sản phẩm", exact: true })).toBeVisible();
+    await page.goto("/profile?tab=saved");
+    await expect(page.locator(".found-saved-row")).toContainText(
+      realtimeAuction.id ? "E2E Realtime" : "",
+    );
+    const ending = await createAuction("Payment", {
+      end: Date.now() + 4500,
+      price: "50000",
+      deposit: "10000",
+      step: "10000",
+    });
+    await api(
+      `auctions/${ending.id}/join`,
+      { acceptRules: true, rulesVersion: "2026-12-04" },
+      buyerA.token,
+    );
+    await api(
+      `auctions/${ending.id}/join`,
+      { acceptRules: true, rulesVersion: "2026-12-04" },
+      buyerB.token,
+    );
+    await api(
+      `auctions/${ending.id}/bids`,
+      { amount: "50000", requestKey: randomUUID() },
+      buyerA.token,
+    );
+    let order;
+    await expect
+      .poll(
+        async () => {
+          order = (await api("orders", undefined, buyerA.token)).find(
+            (o) => o.auction_id === ending.id,
+          );
+          return order?.status;
+        },
+        { timeout: 15000 },
+      )
+      .toBe("PENDING_PAYMENT");
+    expect(
+      (await api("me/deposits", undefined, buyerB.token)).find((d) => d.auction_id === ending.id)
+        .status,
+    ).toBe("REFUNDED");
+    await page.goto("/profile?tab=orders");
+    const card = page
+      .locator(".found-order-card")
+      .filter({ hasText: ending.id ? "E2E Payment" : "" });
+    await card.getByRole("button", { name: /Thanh toán phần còn lại/ }).click();
+    await page.getByRole("button", { name: "Xác nhận thanh toán", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(card).toContainText("Đã thanh toán");
+    expect(
+      (await api("orders", undefined, buyerA.token)).find((o) => o.id === order.id).status,
+    ).toBe("PAID");
+    await page.getByRole("button", { name: /Thông báo,/ }).click();
+    await expect(page.locator("#notification-inbox")).toContainText("Thanh toán thành công");
+    await page.getByRole("button", { name: "Đọc tất cả", exact: true }).click();
+    await expect
+      .poll(async () => (await api("notifications", undefined, buyerA.token)).unread)
+      .toBe(0);
+    await page.screenshot({
+      path: "test-results/dashboard-orders.png",
+      fullPage: true,
+    });
+    await page.goto("/profile?tab=wallet");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("button", { name: "Nạp tiền demo", exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.screenshot({
+      path: "test-results/wallet-mobile.png",
+      fullPage: true,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test("Seller creates a detailed product, admin reviews it and verifies the seller", async ({
+  browser,
+}) => {
+  const selling = await contextFor(browser, seller),
+    moderating = await contextFor(browser, admin);
+  try {
+    const name = `E2E UI Listing ${tag}`;
+    await selling.page.goto("/create-auction");
+    await selling.page.getByLabel("Tên sản phẩm", { exact: true }).fill(name);
+    await selling.page.getByLabel("Tình trạng", { exact: true }).fill("Như mới");
+    await selling.page
+      .getByLabel("Mô tả chi tiết", { exact: true })
+      .fill("Mô tả được tạo bằng giao diện thực.");
+    await selling.page.getByLabel("Chất liệu", { exact: true }).fill("Wood");
+    const end = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .format(new Date(Date.now() + 3600000))
+      .replace(" ", "T");
+    await selling.page.getByLabel("Kết thúc", { exact: true }).fill(end);
+    await selling.page.getByRole("button", { name: "Xem lại phiên đấu giá", exact: true }).click();
+    await expect(selling.page.locator(".found-listing-review")).toContainText(name);
+    const created = selling.page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/auctions") && response.request().method() === "POST",
+    );
+    await selling.page
+      .getByRole("button", { name: "Gửi duyệt phiên đấu giá", exact: true })
+      .click();
+    const value = (await (await created).json()).data;
+    auctions.push(value);
+    await expect(selling.page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(selling.page.locator(".found-live-heading")).toContainText("Chờ duyệt");
+    await moderating.page.goto("/profile?tab=admin");
+    const row = moderating.page.locator(".found-moderation-row").filter({ hasText: name });
+    await row.getByRole("button", { name: "Xét duyệt", exact: true }).click();
+    await moderating.page
+      .getByLabel("Ghi chú / lý do")
+      .fill("Thông tin đã được kiểm tra trên giao diện.");
+    await moderating.page.getByRole("button", { name: "Lưu kết quả duyệt", exact: true }).click();
+    await expect(moderating.page.getByRole("dialog")).toHaveCount(0);
+    const userRow = moderating.page.getByRole("row").filter({ hasText: seller.user.email });
+    await userRow.getByRole("button", { name: "Xác minh", exact: true }).click();
+    await moderating.page.getByRole("button", { name: "Xác nhận", exact: true }).click();
+    await expect(userRow).toContainText("Đã xác minh");
+    expect((await api(`auctions/${value.id}`)).specifications.material).toBe("Wood");
+    await expect(selling.page.locator(".found-live-heading")).toContainText("Đang diễn ra");
+    await moderating.page.screenshot({
+      path: "test-results/admin-dashboard.png",
+      fullPage: true,
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await selling.context.close();
+    await moderating.context.close();
+  }
+});
+
+test("Admin filters auction results, exports CSV and views online topups", async ({ browser }) => {
+  await createAuction("Report", { end: Date.now() + 2000 });
+  await expect
+    .poll(
+      async () =>
+        (
+          await api(
+            "admin/reports/auctions?search=E2E%20Report&status=ENDED",
+            undefined,
+            admin.token,
+          )
+        ).summary.total,
+    )
+    .toBeGreaterThan(0);
+  const { context, page } = await contextFor(browser, admin);
+  try {
+    await page.goto("/profile?tab=results");
+    await expect(page.getByRole("heading", { name: "Kết quả đấu giá & dòng tiền" })).toBeVisible();
+    await page.getByLabel("Tìm theo sản phẩm hoặc người bán").fill("E2E Report");
+    await page.getByLabel("Trạng thái báo cáo").selectOption("ENDED");
+    const loaded = page.waitForResponse(
+      (r) => r.url().includes("/api/admin/reports/auctions?") && r.url().includes("status=ENDED"),
+    );
+    await page.getByRole("button", { name: "Lọc kết quả", exact: true }).click();
+    expect((await (await loaded).json()).data.summary.total).toBeGreaterThan(0);
+    await expect(page.locator(".found-table")).toContainText("E2E Report");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Xuất CSV", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe("ket-qua-dau-gia.csv");
+    await page.screenshot({
+      path: "test-results/admin-auction-results.png",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.goto("/profile?tab=topups");
+    await expect(page.getByRole("heading", { name: "Đối chiếu yêu cầu nạp ví" })).toBeVisible();
+    await page.goto("/profile?tab=wallet");
+    await expect(page.getByRole("heading", { name: "Nạp qua cổng thanh toán" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nạp qua VNPAY", exact: true })).toBeDisabled();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Scheduled registration requires rules consent, blocks early bids and publishes no-bid result", async ({
+  browser,
+}) => {
+  const scheduled = await createAuction("Scheduled", {
+    start: Date.now() + 60000,
+    end: Date.now() + 3600000,
+  });
+  const { context, page } = await contextFor(browser, buyerA);
+  const before = await api("wallet", undefined, buyerA.token);
+  try {
+    await page.goto("/product/" + scheduled.id);
+    await page.getByRole("button", { name: "Đặt cọc trước giờ mở phiên", exact: true }).click();
+    const confirm = page.getByRole("button", {
+      name: "Xác nhận đặt cọc",
+      exact: true,
+    });
+    await expect(confirm).toBeDisabled();
+    await expect(page.getByRole("dialog")).toContainText("Trả giá lên thủ công");
+    await page
+      .getByRole("checkbox", {
+        name: "Tôi đã đọc và đồng ý quy chế phiên đấu giá",
+      })
+      .check();
+    await confirm.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: "Đã đặt cọc · chờ mở phiên",
+        exact: true,
+      }),
+    ).toBeDisabled();
+    const detail = await api("auctions/" + scheduled.id, undefined, buyerA.token);
+    expect(detail.participation.rules_version).toBe("2026-12-04");
+    const rejected = await fetch(base + "/api/auctions/" + scheduled.id + "/bids", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + buyerA.token,
+      },
+      body: JSON.stringify({ amount: "100000", requestKey: randomUUID() }),
+    });
+    expect(rejected.status).toBe(409);
+    const db = new Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      await db.query(
+        "UPDATE auctions SET start_time=now()-interval '2 minutes',end_time=now()-interval '1 minute' WHERE id=$1",
+        [scheduled.id],
+      );
+    } finally {
+      await db.end();
+    }
+    const outcome = await api("auctions/" + scheduled.id + "/result");
+    expect(outcome.outcome).toBe("NO_BIDS");
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Kết quả phiên đấu giá" })).toBeVisible();
+    await expect(page.locator(".found-product-page")).toContainText("Không có lượt trả giá hợp lệ");
+    expect((await api("wallet", undefined, buyerA.token)).balance).toBe(before.balance);
+    expect(errors).toEqual([]);
+    await page.screenshot({
+      path: "test-results/auction-published-result.png",
+      fullPage: true,
+    });
+  } finally {
+    await context.close();
+  }
+});

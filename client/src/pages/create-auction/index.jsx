@@ -1,0 +1,82 @@
+/**
+ * Ghép hook và component riêng để dựng trang đăng bán.
+ */
+import ProductFields from "./components/ProductFields.jsx";
+import DeliveryFields from "./components/DeliveryFields.jsx";
+import AuctionSettings from "./components/AuctionSettings.jsx";
+import { Link } from "react-router-dom";
+import { ErrorState, Loading } from "../../components/ui/index.js";
+import ListingReview from "./components/ListingReview.jsx";
+import ListingGuide from "./components/ListingGuide.jsx";
+import { useCreateAuction } from "./hooks/useCreateAuction.js";
+
+export default function CreateAuction() {
+  const { categories, error, busy, step, setStep, form, load, imageUrls, change, submit } =
+    useCreateAuction();
+  if (!categories)
+    return error ? (
+      <div className="found-page">
+        <ErrorState message={error} onRetry={load} />
+      </div>
+    ) : (
+      <Loading />
+    );
+  return (
+    <div className="found-page found-create-page">
+      <div className="found-page-heading">
+        <div>
+          <div className="eyebrow">MỘT CÂU CHUYỆN MỚI</div>
+          <h1>
+            Trao món đồ một cơ hội<span className="title-period">.</span>
+          </h1>
+          <p>Giới thiệu sản phẩm, đặt quy tắc và để những người trân trọng nó tìm thấy bạn.</p>
+        </div>
+        <Link className="found-link" to="/profile?tab=selling">
+          Các phiên của tôi
+        </Link>
+      </div>
+      <div className="found-step-indicator">
+        <span className={step === 1 ? "is-active" : ""}>1. Thông tin sản phẩm</span>
+        <span className={step === 2 ? "is-active" : ""}>2. Xem lại & gửi duyệt</span>
+      </div>
+      <form className="found-create-layout found-form" onSubmit={submit}>
+        <div>
+          {step === 1 ? (
+            <>
+              <ProductFields categories={categories} form={form} change={change} />
+              <DeliveryFields form={form} change={change} imageUrls={imageUrls} />
+              <AuctionSettings form={form} change={change} />
+            </>
+          ) : (
+            <ListingReview categories={categories} form={form} imageUrls={imageUrls} />
+          )}
+          {error && (
+            <p className="found-field-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="found-actions">
+            {step === 2 && (
+              <button
+                type="button"
+                className="found-button secondary"
+                disabled={busy}
+                onClick={() => setStep(1)}
+              >
+                Chỉnh sửa thông tin
+              </button>
+            )}
+            <button className="found-button" disabled={busy || !categories.length}>
+              {busy
+                ? "Đang gửi…"
+                : step === 1
+                  ? "Xem lại phiên đấu giá"
+                  : "Gửi duyệt phiên đấu giá"}
+            </button>
+          </div>
+        </div>
+        <ListingGuide />
+      </form>
+    </div>
+  );
+}
