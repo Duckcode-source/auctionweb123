@@ -1,10 +1,13 @@
+/**
+ * Định nghĩa API cho thông tin, ảnh và quyền chỉnh sửa sản phẩm; các route đang mở được tập hợp
+ * trong routes/index.js.
+ */
 import express from "express";
-
 import {
-    createProduct,
-    getProductById,
-    getProducts,
-    updateProduct,
+  createProduct,
+  getProductById,
+  getProducts,
+  updateProduct,
 } from "../controllers/product.controller.js";
 
 const router = express.Router();

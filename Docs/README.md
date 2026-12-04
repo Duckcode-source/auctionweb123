@@ -1,20 +1,18 @@
-# Found Auction Marketplace
+﻿# Tài liệu hệ thống Found
 
-This folder is the documentation home for the Online-auction frontend. Start with this index, then use the focused guides below.
+Bắt đầu từ tài liệu phù hợp với công việc của bạn. Bộ tài liệu hiện hành gồm bốn file; ERD và toàn bộ chi tiết bảng đã nằm cùng một file cơ sở dữ liệu.
 
-## Guides
+| Tài liệu                                      | Dành cho ai?                              | Nội dung                                                                    |
+| --------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------- |
+| [01 — Tổng quan](./01-TONG-QUAN.md)           | Người mới, giảng viên, người xem demo     | Website làm gì, ai dùng, luồng mua/bán và quy tắc tiền/cọc.                 |
+| [02 — Chạy và phát triển](./02-PHAT-TRIEN.md) | Người nhận source                         | Cách chạy, cấu hình, tài khoản mẫu, cấu trúc Duck/MVC, sandbox và kiểm tra. |
+| [03 — API](./03-API.md)                       | Người nối giao diện hoặc kiểm tra Postman | Hợp đồng dữ liệu, ví dụ, quyền truy cập, 63 API và các sự kiện realtime.    |
+| [04 — Cơ sở dữ liệu](./04-CO-SO-DU-LIEU.md)   | Người thiết kế, viết báo cáo, bảo trì DB  | Ảnh ERD, 20 bảng và toàn bộ trường, kiểu dữ liệu, ý nghĩa và liên kết.      |
 
-- [Project overview and feature guide](./FEATURES.md)
-- [Development, routes, and implementation notes](./DEVELOPMENT.md)
-- [Language support and translation workflow](./LOCALIZATION.md)
-- [Backend integration handoff](./BACKEND-INTEGRATION.md)
+Bản Word đầy đủ: [04-CO-SO-DU-LIEU.docx](./04-CO-SO-DU-LIEU.docx).
 
-## At a glance
+Ảnh dùng trong báo cáo: [PNG chất lượng cao](./assets/erd.png), [SVG phóng to không vỡ](./assets/erd.svg).
 
-Found is a responsive auction storefront built with React, Vite, Tailwind CSS, and custom CSS. Visitors can browse lots, search and filter categories, save favorites, open product detail pages, and interact with demo bidding and account screens.
+Để tránh hai repo có nội dung khác nhau, cập nhật tài liệu gốc tại BE/auctionweb123/Docs, rồi chạy npm.cmd run docs:sync trong server để chép bộ hiện hành sang repo FE. Có thể đổi thư mục Docs đích bằng FE_DOCUMENTATION_DIR.
 
-The interface supports English, Vietnamese, Chinese, and Japanese. The selected language is stored in browser local storage.
-
-## Important limitations
-
-This repository currently contains a frontend prototype. Product data, auction countdowns, bidding, favorites, and sign-in/sign-up behavior are local demo interactions. There is no API, database, payment flow, or real authentication service connected.
+Tài liệu cũ được [lưu lại tại đây](./_archive/README.md) để đối chiếu lịch sử, không dùng làm hướng dẫn hiện tại.

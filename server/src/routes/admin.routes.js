@@ -1,15 +1,20 @@
-import express from "express";
+/**
+ * Định nghĩa API cho duyệt phiên, xác minh tài khoản và xem thống kê; các route đang mở được tập
+ * hợp trong routes/index.js.
+ */
+import { getAdminAuction, getPendingAuctions } from "../controllers/admin.controller.js";
+import * as catalog from "../controllers/admin.controller.js";
+import { report, csv } from "../controllers/auction-report.controller.js";
 
-import {
-    getAdminAuction,
-    getPendingAuctions,
-    reviewAuction,
-} from "../controllers/admin.controller.js";
-
-const router = express.Router();
-
-router.get("/auctions/pending", getPendingAuctions);
-router.get("/auctions/:auctionId", getAdminAuction);
-router.patch("/auctions/:auctionId/moderation", reviewAuction);
-
-export default router;
+export const endpoints = [
+  ["GET", "admin/reports/auctions", report, "admin"],
+  ["GET", "admin/reports/auctions.csv", csv, "admin"],
+  ["GET", "admin/auctions", catalog.catalogModerationList, "admin"],
+  ["GET", "admin/auctions/pending", getPendingAuctions, "admin"],
+  ["GET", "admin/auctions/:auctionId", getAdminAuction, "admin"],
+  ["POST", "admin/auctions/:auctionId/review", catalog.catalogReview, "admin"],
+  ["PATCH", "admin/auctions/:auctionId/moderation", catalog.catalogReview, "admin"],
+  ["GET", "admin/users", catalog.listUsers, "admin"],
+  ["POST", "admin/users/:userId/verify", catalog.verifyParticipant, "admin"],
+  ["GET", "admin/stats", catalog.statistics, "admin"],
+];

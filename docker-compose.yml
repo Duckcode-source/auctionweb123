@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: auction
+      POSTGRES_PASSWORD: auction_local
+      POSTGRES_DB: auction
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - auction_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auction -d auction"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  auction_pg:

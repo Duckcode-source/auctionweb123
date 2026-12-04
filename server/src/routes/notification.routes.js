@@ -1,15 +1,16 @@
-import express from "express";
-
+/**
+ * Định nghĩa API cho thông báo riêng của tài khoản; các route đang mở được tập hợp trong
+ * routes/index.js.
+ */
 import {
-    getNotifications,
-    markAllNotificationsRead,
-    markNotificationRead,
+  markAllNotificationsRead,
+  markNotificationRead,
 } from "../controllers/notification.controller.js";
+import { notificationPage, readNotificationPage } from "../controllers/notification.controller.js";
 
-const router = express.Router();
-
-router.get("/", getNotifications);
-router.patch("/read-all", markAllNotificationsRead);
-router.patch("/:notificationId/read", markNotificationRead);
-
-export default router;
+export const endpoints = [
+  ["GET", "notifications", notificationPage, "user"],
+  ["POST", "notifications/read", readNotificationPage, "user"],
+  ["PATCH", "notifications/read-all", markAllNotificationsRead, "user"],
+  ["PATCH", "notifications/:notificationId/read", markNotificationRead, "user"],
+];

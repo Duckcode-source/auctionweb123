@@ -1,3 +1,4 @@
+/// Định nghĩa các bảng và quan hệ của PostgreSQL; xem Docs/04-CO-SO-DU-LIEU.md để đọc ý nghĩa nghiệp vụ.
 generator client {
   provider = "prisma-client-js"
 }
@@ -63,32 +64,38 @@ enum PaymentStatus {
   @@map("payment_status")
 }
 
+/// Tài khoản: Lưu người sử dụng hệ thống. Một người dùng thông thường có thể vừa mua vừa bán. Quản trị viên được duyệt phiên, xác minh tài khoản và xem báo cáo.
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique @db.VarChar(320)
-  passwordHash String?    @map("password_hash") @db.VarChar(255)
-  fullName     String     @map("full_name") @db.VarChar(150)
-  phone        String?    @unique @db.VarChar(32)
-  avatarUrl    String?    @map("avatar_url") @db.Text
-  role         UserRole   @default(USER)
-  status       UserStatus @default(ACTIVE)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  walletTopups WalletTopup[]
+  verified     Boolean       @default(false)
+  wallet       Wallet?
+  deposits     Deposit[]
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique @db.VarChar(320)
+  passwordHash String?       @map("password_hash") @db.VarChar(255)
+  fullName     String        @map("full_name") @db.VarChar(150)
+  phone        String?       @unique @db.VarChar(32)
+  avatarUrl    String?       @map("avatar_url") @db.Text
+  role         UserRole      @default(USER)
+  status       UserStatus    @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  refreshTokens       RefreshToken[]
-  authIdentities      AuthIdentity[]
-  products            Product[]
-  bids                Bid[]
-  watchlists          Watchlist[]
-  wonAuctions         Auction[]                 @relation("AuctionWinner")
-  moderationReviews   AuctionModerationReview[]  @relation("ModerationReviewer")
-  boughtOrders        Order[]                   @relation("OrderBuyer")
-  soldOrders          Order[]                   @relation("OrderSeller")
-  notifications       Notification[]
+  refreshTokens     RefreshToken[]
+  authIdentities    AuthIdentity[]
+  products          Product[]
+  bids              Bid[]
+  watchlists        Watchlist[]
+  wonAuctions       Auction[]                 @relation("AuctionWinner")
+  moderationReviews AuctionModerationReview[] @relation("ModerationReviewer")
+  boughtOrders      Order[]                   @relation("OrderBuyer")
+  soldOrders        Order[]                   @relation("OrderSeller")
+  notifications     Notification[]
 
   @@map("users")
 }
 
+/// Phiên đăng nhập: Ghi nhận mỗi lần đăng nhập để máy chủ biết yêu cầu đang thuộc về tài khoản nào. Dù tên bảng là refresh_tokens, bản hiện tại dùng bảng này để lưu phiên bearer token; chưa có API cấp lại token riêng.
 model RefreshToken {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @map("user_id") @db.Uuid
@@ -103,6 +110,7 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
+/// Liên kết tài khoản bên ngoài: Chuẩn bị cho việc đăng nhập bằng nhà cung cấp khác như Google. Bảng được giữ từ thiết kế gốc; bản đang chạy chưa có luồng đăng nhập này.
 model AuthIdentity {
   id             String   @id @default(uuid()) @db.Uuid
   userId         String   @map("user_id") @db.Uuid
@@ -117,6 +125,7 @@ model AuthIdentity {
   @@map("auth_identities")
 }
 
+/// Danh mục sản phẩm: Phân nhóm sản phẩm, ví dụ đồng hồ, máy ảnh hoặc đồ sưu tầm. Người bán chọn danh mục khi tạo sản phẩm; người xem dùng danh mục để lọc danh sách.
 model Category {
   id          String   @id @default(uuid()) @db.Uuid
   name        String   @db.VarChar(120)
@@ -131,16 +140,20 @@ model Category {
   @@map("categories")
 }
 
+/// Sản phẩm: Mô tả món hàng được bán: tên, tình trạng, câu chuyện, thông số và cách giao nhận. Giá và lịch đấu giá nằm ở bảng auctions để tách thông tin món hàng khỏi điều kiện của phiên.
 model Product {
-  id          String        @id @default(uuid()) @db.Uuid
-  sellerId    String        @map("seller_id") @db.Uuid
-  categoryId  String        @map("category_id") @db.Uuid
-  name        String        @db.VarChar(200)
-  condition   String        @db.VarChar(100)
-  description String?       @db.Text
-  status      ProductStatus @default(ACTIVE)
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  specifications Json          @default("{}") @db.JsonB
+  story          String        @default("") @db.Text
+  shippingInfo   String        @default("") @map("shipping_info") @db.Text
+  id             String        @id @default(uuid()) @db.Uuid
+  sellerId       String        @map("seller_id") @db.Uuid
+  categoryId     String        @map("category_id") @db.Uuid
+  name           String        @db.VarChar(200)
+  condition      String        @db.VarChar(100)
+  description    String?       @db.Text
+  status         ProductStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   seller   User           @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   category Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -153,6 +166,7 @@ model Product {
   @@map("products")
 }
 
+/// Ảnh sản phẩm: Mỗi dòng là một ảnh của sản phẩm. Một sản phẩm có thể có nhiều ảnh; số thứ tự giúp giao diện hiển thị ảnh đúng vị trí.
 model ProductImage {
   id        String   @id @default(uuid()) @db.Uuid
   productId String   @map("product_id") @db.Uuid
@@ -166,27 +180,31 @@ model ProductImage {
   @@map("product_images")
 }
 
+/// Phiên đấu giá: Lưu điều kiện bán và diễn biến hiện tại của một phiên: sản phẩm nào, bắt đầu/kết thúc khi nào, giá khởi điểm, bước giá, tiền cọc và người đang dẫn đầu.
 model Auction {
-  id              String         @id @default(uuid()) @db.Uuid
-  productId       String         @map("product_id") @db.Uuid
-  startingPrice   Decimal        @map("starting_price") @db.Decimal(18, 0)
-  currentPrice    Decimal        @map("current_price") @db.Decimal(18, 0)
-  customIncrement Decimal        @map("custom_increment") @db.Decimal(18, 0)
-  startTime       DateTime       @map("start_time") @db.Timestamptz(6)
-  endTime         DateTime       @map("end_time") @db.Timestamptz(6)
-  status          AuctionStatus  @default(SCHEDULED)
-  approvalStatus  ApprovalStatus @default(PENDING) @map("approval_status")
-  winnerId        String?        @map("winner_id") @db.Uuid
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  depositAmount      Decimal             @default(0) @map("deposit_amount") @db.Decimal(18, 0)
+  deposits           Deposit[]
+  walletTransactions WalletTransaction[]
+  id                 String              @id @default(uuid()) @db.Uuid
+  productId          String              @map("product_id") @db.Uuid
+  startingPrice      Decimal             @map("starting_price") @db.Decimal(18, 0)
+  currentPrice       Decimal             @map("current_price") @db.Decimal(18, 0)
+  customIncrement    Decimal             @map("custom_increment") @db.Decimal(18, 0)
+  startTime          DateTime            @map("start_time") @db.Timestamptz(6)
+  endTime            DateTime            @map("end_time") @db.Timestamptz(6)
+  status             AuctionStatus       @default(SCHEDULED)
+  approvalStatus     ApprovalStatus      @default(PENDING) @map("approval_status")
+  winnerId           String?             @map("winner_id") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  product          Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
-  winner           User?                     @relation("AuctionWinner", fields: [winnerId], references: [id], onDelete: SetNull)
-  bids             Bid[]
-  watchlists       Watchlist[]
+  product           Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  winner            User?                     @relation("AuctionWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  bids              Bid[]
+  watchlists        Watchlist[]
   moderationReviews AuctionModerationReview[]
-  order            Order?
-  statusHistories  AuctionStatusHistory[]
+  order             Order?
+  statusHistories   AuctionStatusHistory[]
 
   @@index([status, approvalStatus, startTime, endTime])
   @@index([productId, status])
@@ -194,21 +212,117 @@ model Auction {
   @@map("auctions")
 }
 
+/// Lượt trả giá: Ghi từng mức giá đã được máy chủ chấp nhận. Giá bị từ chối vì quá thấp, sai bước hoặc quá giờ không được ghi vào bảng này.
 model Bid {
-  id        String   @id @default(uuid()) @db.Uuid
-  auctionId String   @map("auction_id") @db.Uuid
-  bidderId  String   @map("bidder_id") @db.Uuid
-  amount    Decimal  @db.Decimal(18, 0)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  sequence   BigInt   @unique @default(autoincrement())
+  requestKey String   @default(dbgenerated("gen_random_uuid()")) @map("request_key") @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  auctionId  String   @map("auction_id") @db.Uuid
+  bidderId   String   @map("bidder_id") @db.Uuid
+  amount     Decimal  @db.Decimal(18, 0)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict)
   bidder  User    @relation(fields: [bidderId], references: [id], onDelete: Restrict)
 
+  @@unique([bidderId, requestKey], map: "bids_request_key")
+  @@index([auctionId, sequence(sort: Desc)], map: "bids_auction_sequence")
   @@index([auctionId, createdAt])
   @@index([bidderId, createdAt])
   @@map("bids")
 }
 
+/// Ví nội bộ: Một tài khoản có một ví. Số dư khả dụng là tiền còn có thể sử dụng; tiền đang giữ là phần đã dành làm cọc cho các phiên.
+model Wallet {
+  userId       String              @id @map("user_id") @db.Uuid
+  balance      Decimal             @default(0) @db.Decimal(18, 0)
+  locked       Decimal             @default(0) @db.Decimal(18, 0)
+  updatedAt    DateTime            @default(now()) @map("updated_at") @db.Timestamptz
+  user         User                @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  transactions WalletTransaction[]
+
+  @@map("wallets")
+}
+
+/// Khoản đặt cọc: Ghi số tiền một người đã giữ để tham gia một phiên. Một người chỉ có một khoản cọc cho mỗi phiên, kể cả khi bấm đăng ký nhiều lần.
+model Deposit {
+  rulesVersion    String?   @map("rules_version") @db.VarChar(32)
+  rulesAcceptedAt DateTime? @map("rules_accepted_at") @db.Timestamptz
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auctionId       String    @map("auction_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  amount          Decimal   @db.Decimal(18, 0)
+  status          String    @default("HELD") @db.VarChar(20)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  auction         Auction   @relation(fields: [auctionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user            User      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([auctionId, userId])
+  @@index([auctionId, status], map: "deposits_auction_status")
+  @@map("deposits")
+}
+
+/// Sổ giao dịch ví: Ghi lại vì sao tiền trong ví thay đổi. Nhờ bảng này có thể đối chiếu số dư với nạp tiền, giữ cọc, hoàn cọc, trả đơn và nhận tiền bán.
+model WalletTransaction {
+  topupId    String?      @unique @map("topup_id") @db.Uuid
+  topup      WalletTopup? @relation(fields: [topupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  auctionId  String?      @map("auction_id") @db.Uuid
+  kind       String       @db.VarChar(30)
+  amount     Decimal      @db.Decimal(18, 0)
+  requestKey String       @unique @map("request_key") @db.Uuid
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  wallet     Wallet       @relation(fields: [userId], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+  auction    Auction?     @relation(fields: [auctionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId, createdAt(sort: Desc)], map: "wallet_transactions_user_time")
+  @@map("wallet_transactions")
+}
+
+/// Yêu cầu nạp ví online: Ghi mỗi yêu cầu nạp qua VNPAY Sandbox: số tiền, đường dẫn thanh toán, mã giao dịch và kết quả xác minh từ cổng.
+model WalletTopup {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String             @map("user_id") @db.Uuid
+  provider              String             @default("VNPAY_SANDBOX") @db.VarChar(32)
+  amount                Decimal            @db.Decimal(18, 0)
+  status                String             @default("PENDING") @db.VarChar(20)
+  requestKey            String             @map("request_key") @db.Uuid
+  merchantRef           String             @unique @map("merchant_ref") @db.VarChar(100)
+  providerTransactionId String?            @unique @map("provider_transaction_id") @db.VarChar(100)
+  checkoutUrl           String             @map("checkout_url") @db.Text
+  responseCode          String?            @map("response_code") @db.VarChar(10)
+  bankCode              String?            @map("bank_code") @db.VarChar(30)
+  paidAt                DateTime?          @map("paid_at") @db.Timestamptz
+  expiresAt             DateTime           @map("expires_at") @db.Timestamptz
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime           @default(now()) @map("updated_at") @db.Timestamptz
+  user                  User               @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  events                WalletTopupEvent[]
+  transaction           WalletTransaction?
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt(sort: Desc)], map: "wallet_topups_user_time")
+  @@index([status, expiresAt], map: "wallet_topups_status_expiry")
+  @@map("wallet_topups")
+}
+
+/// Thông báo nạp ví đã xác minh: Lưu thông báo từ cổng đã kiểm tra chữ ký để đối chiếu yêu cầu nạp tiền. Cùng một thông báo gửi lại không tạo thêm bản ghi giống hệt.
+model WalletTopupEvent {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  topupId      String      @map("topup_id") @db.Uuid
+  eventKey     String      @map("event_key") @db.VarChar(64)
+  responseCode String      @map("response_code") @db.VarChar(10)
+  payload      Json        @db.JsonB
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  topup        WalletTopup @relation(fields: [topupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([topupId, eventKey])
+  @@map("wallet_topup_events")
+}
+
+/// Phiên đã lưu: Ghi phiên mà một tài khoản muốn theo dõi. Đây là dữ liệu lưu trên máy chủ nên còn tồn tại khi người dùng đăng nhập lại.
 model Watchlist {
   userId    String   @map("user_id") @db.Uuid
   auctionId String   @map("auction_id") @db.Uuid
@@ -222,6 +336,7 @@ model Watchlist {
   @@map("watchlists")
 }
 
+/// Lịch sử duyệt phiên: Lưu quyết định của quản trị viên đối với một phiên, người thực hiện và lý do. Người bán có thể xem ghi chú để biết vì sao sản phẩm được duyệt hoặc bị từ chối.
 model AuctionModerationReview {
   id         String         @id @default(uuid()) @db.Uuid
   auctionId  String         @map("auction_id") @db.Uuid
@@ -239,6 +354,7 @@ model AuctionModerationReview {
   @@map("auction_moderation_reviews")
 }
 
+/// Đơn hàng sau đấu giá: Khi phiên kết thúc có người thắng, hệ thống tạo một đơn hàng gắn với đúng phiên đó. Đơn ghi người mua, người bán, giá thắng và hạn thanh toán.
 model Order {
   id              String      @id @default(uuid()) @db.Uuid
   auctionId       String      @unique @map("auction_id") @db.Uuid
@@ -260,6 +376,7 @@ model Order {
   @@map("orders")
 }
 
+/// Chứng từ thanh toán đơn: Ghi lần thanh toán cho đơn đấu giá. Bản hiện tại trả đơn bằng ví nội bộ; chứng từ này khác với yêu cầu nạp tiền từ VNPAY.
 model Payment {
   id                    String        @id @default(uuid()) @db.Uuid
   orderId               String        @map("order_id") @db.Uuid
@@ -280,6 +397,7 @@ model Payment {
   @@map("payments")
 }
 
+/// Sự kiện thanh toán đơn dự phòng: Bảng mở rộng để ghi sự kiện của chứng từ thanh toán đơn từ nhà cung cấp. Luồng VNPAY nạp ví hiện tại không ghi bảng này mà dùng wallet_topup_events.
 model PaymentEvent {
   id              String   @id @default(uuid()) @db.Uuid
   paymentId       String   @map("payment_id") @db.Uuid
@@ -295,6 +413,7 @@ model PaymentEvent {
   @@map("payment_events")
 }
 
+/// Thông báo cho tài khoản: Lưu thông báo để người dùng xem lại, chẳng hạn bị vượt giá, thắng phiên, hoàn cọc, trả tiền hoặc nhận kết quả duyệt. Socket.IO báo cho giao diện biết khi có thông báo mới.
 model Notification {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @map("user_id") @db.Uuid
@@ -311,13 +430,14 @@ model Notification {
   @@map("notifications")
 }
 
+/// Lịch sử trạng thái phiên: Lưu lần chuyển trạng thái do nghiệp vụ thực hiện, ví dụ phiên kết thúc hoặc bị hủy. Không phải mọi thay đổi giá đều tạo một dòng ở đây; giá được ghi trong bids.
 model AuctionStatusHistory {
-  id        String        @id @default(uuid()) @db.Uuid
-  auctionId String        @map("auction_id") @db.Uuid
+  id         String         @id @default(uuid()) @db.Uuid
+  auctionId  String         @map("auction_id") @db.Uuid
   fromStatus AuctionStatus? @map("from_status")
   toStatus   AuctionStatus  @map("to_status")
-  reason    String?       @db.Text
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  reason     String?        @db.Text
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
   auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict)
 
