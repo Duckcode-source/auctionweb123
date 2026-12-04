@@ -1,4 +1,5 @@
 import {
+    buyNowAuction,
     createSellerAuction,
     cancelSellerAuction,
     getApprovedAuctionById,
@@ -55,6 +56,19 @@ const parseAuctionMutation = (body, { isCreate }) => {
         data.customIncrement = parsed.value;
     }
 
+    if (body.buyNowPrice !== undefined) {
+        const parsed = parseVndAmount(body.buyNowPrice, "buyNowPrice", { optional: true, nullable: true });
+        if (parsed.error) return { error: parsed.error };
+        data.buyNowPrice = parsed.value;
+    }
+
+    if (body.softCloseSeconds !== undefined) {
+        if (typeof body.softCloseSeconds !== "number" || !Number.isInteger(body.softCloseSeconds) || body.softCloseSeconds < 1 || body.softCloseSeconds > 300) {
+            return { error: "softCloseSeconds must be an integer between 1 and 300." };
+        }
+        data.softCloseSeconds = body.softCloseSeconds;
+    }
+
     for (const field of ["startTime", "endTime"]) {
         if (isCreate || body[field] !== undefined) {
             if (typeof body[field] !== "string" || !TIMEZONE_ISO_PATTERN.test(body[field])) {
@@ -90,6 +104,9 @@ const sendAuctionMutationError = (res, error) => {
     }
     if (error === "INVALID_TIME_RANGE") {
         return sendError(res, 400, "BAD_REQUEST", "endTime must be later than startTime.");
+    }
+    if (error === "INVALID_BUY_NOW_PRICE") {
+        return sendError(res, 400, "INVALID_BUY_NOW_PRICE", "buyNowPrice must be greater than startingPrice.");
     }
     return null;
 };
@@ -265,5 +282,42 @@ export const cancelAuction = async (req, res) => {
         return res.status(200).json({ success: true, data: result.auction });
     } catch (error) {
         return sendInternalError(res, error, "cancel auction");
+    }
+};
+
+export const buyNow = async (req, res) => {
+    const user = requireAuthenticatedUser(req, res);
+    if (!user) return;
+    if (user.role !== "USER") {
+        return sendError(res, 403, "FORBIDDEN", "Only regular users can use Buy Now.");
+    }
+
+    const { auctionId } = req.params;
+    if (!isUuid(auctionId)) {
+        return sendError(res, 400, "BAD_REQUEST", "auctionId must be a valid UUID.", {
+            auctionId: "Invalid UUID format.",
+        });
+    }
+
+    try {
+        const result = await buyNowAuction(auctionId, user.id);
+        if (result.error === "AUCTION_NOT_FOUND") {
+            return sendError(res, 404, "AUCTION_NOT_FOUND", "Auction not found.");
+        }
+        if (result.error === "AUCTION_NOT_OPEN") {
+            return sendError(res, 409, result.error, "Auction is not currently open.");
+        }
+        if (result.error === "SELLER_CANNOT_BUY") {
+            return sendError(res, 403, result.error, "You cannot buy your own item.");
+        }
+        if (result.error === "BUY_NOW_UNAVAILABLE") {
+            return sendError(res, 409, result.error, "This auction does not support Buy Now.");
+        }
+        if (result.error === "INSUFFICIENT_FUNDS") {
+            return sendError(res, 409, result.error, "Your wallet balance is insufficient.");
+        }
+        return res.status(200).json({ success: true, data: result.order });
+    } catch (error) {
+        return sendInternalError(res, error, "buy now");
     }
 };

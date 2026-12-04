@@ -72,6 +72,7 @@ model User {
   avatarUrl    String?    @map("avatar_url") @db.Text
   role         UserRole   @default(USER)
   status       UserStatus @default(ACTIVE)
+  balance      Decimal    @default(0) @db.Decimal(18, 0)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -85,6 +86,7 @@ model User {
   boughtOrders        Order[]                   @relation("OrderBuyer")
   soldOrders          Order[]                   @relation("OrderSeller")
   notifications       Notification[]
+  walletTransactions  WalletTransaction[]
 
   @@map("users")
 }
@@ -135,10 +137,11 @@ model Product {
   id          String        @id @default(uuid()) @db.Uuid
   sellerId    String        @map("seller_id") @db.Uuid
   categoryId  String        @map("category_id") @db.Uuid
-  name        String        @db.VarChar(200)
-  condition   String        @db.VarChar(100)
-  description String?       @db.Text
-  status      ProductStatus @default(ACTIVE)
+  name           String        @db.VarChar(200)
+  condition      String        @db.VarChar(100)
+  description    String?       @db.Text
+  specifications Json?         @db.JsonB
+  status         ProductStatus @default(ACTIVE)
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -172,6 +175,8 @@ model Auction {
   startingPrice   Decimal        @map("starting_price") @db.Decimal(18, 0)
   currentPrice    Decimal        @map("current_price") @db.Decimal(18, 0)
   customIncrement Decimal        @map("custom_increment") @db.Decimal(18, 0)
+  buyNowPrice     Decimal?       @map("buy_now_price") @db.Decimal(18, 0)
+  softCloseSeconds Int           @default(30) @map("soft_close_seconds")
   startTime       DateTime       @map("start_time") @db.Timestamptz(6)
   endTime         DateTime       @map("end_time") @db.Timestamptz(6)
   status          AuctionStatus  @default(SCHEDULED)
@@ -323,4 +328,21 @@ model AuctionStatusHistory {
 
   @@index([auctionId, createdAt])
   @@map("auction_status_histories")
+}
+
+model WalletTransaction {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  type         String   @db.VarChar(40)
+  amount       Decimal  @db.Decimal(18, 0)
+  balanceAfter Decimal  @map("balance_after") @db.Decimal(18, 0)
+  status       String   @default("COMPLETED") @db.VarChar(30)
+  description  String?  @db.Text
+  referenceId  String?  @map("reference_id") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("wallet_transactions")
 }

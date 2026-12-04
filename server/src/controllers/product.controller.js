@@ -69,6 +69,13 @@ const parseProductInput = (body, { isCreate }) => {
         data.imageUrls = imageUrls.map((url) => url.trim());
     }
 
+    if (body.specifications !== undefined) {
+        if (body.specifications !== null && (typeof body.specifications !== "object" || Array.isArray(body.specifications))) {
+            return { error: "specifications must be a JSON object or null." };
+        }
+        data.specifications = body.specifications;
+    }
+
     if (!isCreate && Object.keys(data).length === 0) {
         return { error: "At least one editable product field must be provided." };
     }

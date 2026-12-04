@@ -26,6 +26,7 @@ export const auctionSelection = {
             name: true,
             condition: true,
             description: true,
+            specifications: true,
             category: {
                 select: { id: true, name: true, slug: true },
             },
@@ -82,7 +83,7 @@ export const findOpenAuctionForProduct = (productId) =>
         select: { id: true },
     });
 
-export const insertAuction = ({ productId, startingPrice, customIncrement, startTime, endTime }) =>
+export const insertAuction = ({ productId, startingPrice, customIncrement, startTime, endTime, buyNowPrice, softCloseSeconds }) =>
     prisma.auction.create({
         data: {
             productId,
@@ -91,6 +92,8 @@ export const insertAuction = ({ productId, startingPrice, customIncrement, start
             customIncrement,
             startTime,
             endTime,
+            buyNowPrice: buyNowPrice ?? null,
+            softCloseSeconds: softCloseSeconds ?? 30,
             status: "SCHEDULED",
             approvalStatus: "PENDING",
             statusHistories: {

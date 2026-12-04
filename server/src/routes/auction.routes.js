@@ -1,6 +1,7 @@
 import express from "express";
 
 import {
+    buyNow,
     cancelAuction,
     createAuction,
     getAuctionById,
@@ -15,5 +16,6 @@ router.post("/", createAuction);
 router.get("/:auctionId", getAuctionById);
 router.patch("/:auctionId", updateAuction);
 router.patch("/:auctionId/cancel", cancelAuction);
+router.post("/:auctionId/buy-now", buyNow);
 
 export default router;

@@ -1,6 +1,7 @@
 import { getApprovedAuctionBidHistory, submitBid } from "../services/bid.service.js";
 import { sendError, sendInternalError } from "../utils/api-response.js";
 import { isUuid, parsePagination } from "../utils/request-validation.js";
+import { emitToAuction, emitToUser } from "../socket/index.js";
 
 export const getAuctionBids = async (req, res) => {
     const { auctionId } = req.params;
@@ -65,6 +66,24 @@ export const placeBid = async (req, res) => {
         if (result.error === "BID_TOO_LOW") {
             return sendError(res, 409, result.error, "Bid does not meet the minimum next amount.", {
                 minimumAmount: result.minimumAmount,
+                currentPrice: result.currentPrice,
+            });
+        }
+        if (result.error === "INSUFFICIENT_FUNDS") {
+            return sendError(res, 409, result.error, "Your wallet balance is insufficient. Top up your wallet and try again.");
+        }
+
+        emitToAuction(auctionId, "bid:placed", {
+            auctionId,
+            bid: result.bid,
+            currentPrice: result.currentPrice,
+            endTime: result.endTime,
+            minimumAmount: result.minimumAmount,
+            bidCount: result.bidCount,
+        });
+        if (result.previousBidderId && result.previousBidderId !== bidderId) {
+            emitToUser(result.previousBidderId, "outbid", {
+                auctionId,
                 currentPrice: result.currentPrice,
             });
         }

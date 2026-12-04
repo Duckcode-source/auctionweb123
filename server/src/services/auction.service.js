@@ -13,6 +13,7 @@ import {
     moderateAuctionRecord,
     updateAuctionRecord,
 } from "../repositories/auction.repository.js";
+import { buyNowAtomically } from "../repositories/auction-close.repository.js";
 
 const toAuctionResponse = ({ product, _count, ...auction }) => {
     const { seller, ...productDetails } = product;
@@ -60,6 +61,10 @@ export const createSellerAuction = async (sellerId, input) => {
     const product = await findProductForAuction(input.productId);
     if (!product || product.status !== "ACTIVE") return { error: "PRODUCT_NOT_FOUND" };
     if (product.sellerId !== sellerId) return { error: "FORBIDDEN" };
+
+    if (input.buyNowPrice != null && BigInt(input.buyNowPrice) <= BigInt(input.startingPrice)) {
+        return { error: "INVALID_BUY_NOW_PRICE" };
+    }
 
     const existingAuction = await findOpenAuctionForProduct(input.productId);
     if (existingAuction) return { error: "PRODUCT_HAS_OPEN_AUCTION" };
@@ -125,3 +130,6 @@ export const reviewPendingAuction = async (auctionId, reviewerId, status, reason
     const result = await moderateAuctionRecord(auctionId, reviewerId, status, reason);
     return result.error ? result : { auction: toAuctionResponse(result.auction) };
 };
+
+export const buyNowAuction = async (auctionId, buyerId) =>
+    buyNowAtomically({ auctionId, buyerId });

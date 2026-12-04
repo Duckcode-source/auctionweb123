@@ -60,7 +60,7 @@ export const findActiveProductById = (id) =>
 export const findActiveProductCategory = (categoryId) =>
     findActiveCategoryById(categoryId);
 
-export const insertProduct = ({ sellerId, categoryId, name, condition, description, imageUrls }) =>
+export const insertProduct = ({ sellerId, categoryId, name, condition, description, imageUrls, specifications }) =>
     prisma.product.create({
         data: {
             sellerId,
@@ -68,6 +68,7 @@ export const insertProduct = ({ sellerId, categoryId, name, condition, descripti
             name,
             condition,
             description,
+            specifications: specifications ?? undefined,
             images: {
                 create: imageUrls.map((imageUrl, sortOrder) => ({ imageUrl, sortOrder })),
             },

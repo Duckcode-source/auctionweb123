@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { localizedLots, localizedProductDetails, supportedLanguages, translations } from './i18n.js'
+import { api } from './lib/api.js'
+import { getSocket } from './lib/socket.js'
+import { useAuth } from './context/AuthContext.jsx'
 import './App.css'
 
 const lots = [
@@ -261,11 +264,11 @@ const localeByLanguage = Object.fromEntries(
 )
 
 function formatPrice(price, language) {
-  return new Intl.NumberFormat(localeByLanguage[language] || 'en-US', {
+  return new Intl.NumberFormat(localeByLanguage[language] || 'vi-VN', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'VND',
     maximumFractionDigits: 0,
-  }).format(price)
+  }).format(Number(price) || 0)
 }
 
 function getInitialAuctionState(availableLots = lots) {
@@ -404,6 +407,44 @@ function localizeProductDetail(detail, lotId, language) {
   if (!translated) return detail
   const [description, story, material, dimensions, origin, includes] = translated
   return { ...detail, description, story, material, dimensions, origin, includes }
+}
+
+const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=900&q=85'
+
+function mapAuctionToLot(auction) {
+  const product = auction.product || {}
+  const image = product.images?.[0]?.imageUrl || FALLBACK_IMAGE
+  const specs = product.specifications || {}
+  const specEntries = Object.entries(specs)
+  const detailImage = image.replace('w=900', 'w=1100')
+  return {
+    id: auction.id,
+    title: product.name || 'Untitled',
+    category: product.category?.name || 'Collectibles',
+    image,
+    currentBid: Number(auction.currentPrice) || 0,
+    bids: auction.bidCount || 0,
+    endsIn: '',
+    endsAt: auction.endTime,
+    startsAt: auction.startTime,
+    seller: auction.seller?.fullName || product.seller?.fullName || 'Unknown',
+    sellerEmail: auction.seller?.email || product.seller?.email || '',
+    badge: auction.status === 'SCHEDULED' ? 'UPCOMING' : undefined,
+    condition: product.condition || '',
+    startingBid: Number(auction.startingPrice) || 0,
+    increment: Number(auction.customIncrement) || 1,
+    buyNowPrice: auction.buyNowPrice ? Number(auction.buyNowPrice) : null,
+    status: auction.status,
+    detail: {
+      description: product.description || '',
+      story: product.description || '',
+      material: specEntries[0] ? `${specEntries[0][0]}: ${specEntries[0][1]}` : '',
+      dimensions: specEntries[1] ? `${specEntries[1][0]}: ${specEntries[1][1]}` : '',
+      origin: specEntries[2] ? `${specEntries[2][0]}: ${specEntries[2][1]}` : '',
+      includes: specEntries[3] ? `${specEntries[3][0]}: ${specEntries[3][1]}` : '',
+      image: detailImage,
+    },
+  }
 }
 
 function AuctionCard({ lot, isFavorite, onFavorite, onBid, t, language }) {
@@ -553,7 +594,7 @@ function ProductDetail({
             >
               {t.placeBid} <Icon name="arrow" size={17} />
             </button>
-            <div className="bid-helper">{t.nextBid}: {formatPrice(bid + 25, language)} · {t.noFeesUntilWin}</div>
+            <div className="bid-helper">{t.nextBid}: {formatPrice(bid + (lot.increment || 25), language)} · {t.noFeesUntilWin}</div>
             <button
               aria-pressed={isFavorite}
               className={`save-product-button ${isFavorite ? 'is-favorite' : ''}`}
@@ -660,7 +701,7 @@ function AuctionDetails({ lot, bid, bidCount, remainingSeconds, history, t, lang
       <dl>
         <div><dt>{t.openingBid}</dt><dd>{formatPrice(lot.startingBid ?? lot.currentBid, language)}</dd></div>
         <div><dt>{t.currentBid}</dt><dd>{formatPrice(bid, language)}</dd></div>
-        <div><dt>{t.minimumIncrement}</dt><dd>{formatPrice(minimumBidIncrement, language)}</dd></div>
+        <div><dt>{t.minimumIncrement}</dt><dd>{formatPrice(lot.increment || minimumBidIncrement, language)}</dd></div>
         <div><dt>{t.totalBids}</dt><dd>{bidCount}</dd></div>
         <div><dt>{t.highestBidder}</dt><dd>{highestBidder}</dd></div>
         <div><dt>{t.auctionCloses}</dt><dd><time dateTime={closesAt.toISOString()}>{formatAuctionDate(closesAt, language)}</time></dd></div>
@@ -784,9 +825,9 @@ function PersonalProfile({
   )
 }
 
-function CreateAuction({ onCreate, t }) {
+function CreateAuction({ onCreate, t, categories: catOptions = categories }) {
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState(categories[1].name)
+  const [category, setCategory] = useState(catOptions.find((item) => item.name !== 'All lots')?.name || '')
   const [condition, setCondition] = useState('')
   const [description, setDescription] = useState('')
   const [image, setImage] = useState('')
@@ -829,8 +870,8 @@ function CreateAuction({ onCreate, t }) {
           <label>
             {t.categoryLabel}
             <select onChange={(event) => setCategory(event.target.value)} value={category}>
-              {categories.filter((item) => item.name !== 'All lots').map((item) => (
-                <option key={item.name} value={item.name}>{t.categoryNames[item.name]}</option>
+              {catOptions.filter((item) => item.name !== 'All lots').map((item) => (
+                <option key={item.name} value={item.name}>{t.categoryNames[item.name] || item.name}</option>
               ))}
             </select>
           </label>
@@ -870,7 +911,7 @@ function CreateAuction({ onCreate, t }) {
 }
 
 function BidModal({ lot, currentBid, onClose, onSubmit, t, language }) {
-  const minimumBid = currentBid + minimumBidIncrement
+  const minimumBid = currentBid + (lot.increment || minimumBidIncrement)
   const [amount, setAmount] = useState(String(minimumBid))
   const [error, setError] = useState('')
 
@@ -941,7 +982,7 @@ function AuthenticationModal({ mode, onClose, onModeChange, onSuccess, t }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    onSuccess(isSignUp ? name.trim() : email.split('@')[0], email.trim())
+    onSuccess({ name: name.trim(), email: email.trim(), password, isSignUp })
   }
 
   return (
@@ -1028,11 +1069,163 @@ function AuthenticationModal({ mode, onClose, onModeChange, onSuccess, t }) {
   )
 }
 
+const walletTypeLabel = {
+  DEPOSIT: 'Nạp tiền',
+  HOLD: 'Khóa cọc',
+  RELEASE: 'Nhả cọc',
+  SETTLED: 'Chốt thanh toán',
+  CHARGE: 'Trừ tiền',
+  SALE_CREDIT: 'Tiền bán hàng',
+}
+
+function WalletSection({ user, language }) {
+  const [amount, setAmount] = useState('')
+  const [transactions, setTransactions] = useState([])
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    api.get('/wallet/transactions?limit=50').then((d) => setTransactions(d.items || [])).catch(() => {})
+  }, [])
+
+  async function deposit(e) {
+    e.preventDefault()
+    setNotice('')
+    try {
+      const w = await api.post('/wallet/deposit', { amount: Number(amount) })
+      setNotice(`Nạp thành công. Số dư mới: ${formatPrice(w.balance, language)}`)
+      setAmount('')
+    } catch (error) {
+      setNotice(error.message)
+    }
+  }
+
+  return (
+    <section className="profile-page">
+      <div className="profile-intro">
+        <div className="eyebrow"><span className="eyebrow-line" /> VÍ NỘI BỘ</div>
+        <h1>Ví của bạn</h1>
+        <p>Nạp tiền mô phỏng để tham gia đấu giá.</p>
+      </div>
+      <div className="profile-card" style={{ padding: 24 }}>
+        <div style={{ fontSize: 32, fontWeight: 700, color: '#183a32' }}>{formatPrice(user?.balance, language)}</div>
+        <form onSubmit={deposit} style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+          <input
+            type="number"
+            min={1}
+            required
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Số tiền nạp (VNĐ)"
+            style={{ flex: 1, padding: '10px 12px', border: '1px solid #e1dfd6', borderRadius: 0 }}
+          />
+          <button type="submit" className="profile-action">Nạp tiền</button>
+        </form>
+        {notice && <p style={{ marginTop: 12, color: '#9b5b46' }}>{notice}</p>}
+      </div>
+      <h2 style={{ marginTop: 24, color: '#294638' }}>Lịch sử giao dịch</h2>
+      <div className="profile-card" style={{ padding: '8px 16px' }}>
+        {transactions.length === 0 ? (
+          <p style={{ color: '#85857a' }}>Chưa có giao dịch nào.</p>
+        ) : transactions.map((tx) => (
+          <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderTop: '1px solid #eeece4' }}>
+            <span style={{ color: '#355342' }}>{walletTypeLabel[tx.type] || tx.type}</span>
+            <span style={{ color: Number(tx.amount) >= 0 ? '#3a7d5c' : '#b9563c', fontWeight: 600 }}>{formatPrice(tx.amount, language)}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function AdminSection({ language }) {
+  const [stats, setStats] = useState(null)
+  const [pending, setPending] = useState([])
+  const [users, setUsers] = useState([])
+  const [notice, setNotice] = useState('')
+
+  async function load() {
+    try {
+      const [s, p, u] = await Promise.all([
+        api.get('/admin/stats'),
+        api.get('/admin/auctions/pending?limit=50'),
+        api.get('/admin/users?limit=50'),
+      ])
+      setStats(s)
+      setPending(p.items || [])
+      setUsers(u.items || [])
+    } catch (e) {
+      setNotice(e.message)
+    }
+  }
+  useEffect(() => { load() }, [])
+
+  async function review(id, status) {
+    try {
+      await api.patch(`/admin/auctions/${id}/moderation`, { status })
+      setNotice(status === 'APPROVED' ? 'Đã duyệt phiên.' : 'Đã từ chối phiên.')
+      load()
+    } catch (e) { setNotice(e.message) }
+  }
+  async function toggleUser(id, status) {
+    try {
+      await api.patch(`/admin/users/${id}/status`, { status })
+      setNotice('Đã cập nhật trạng thái.')
+      load()
+    } catch (e) { setNotice(e.message) }
+  }
+
+  return (
+    <section className="profile-page">
+      <div className="profile-intro">
+        <div className="eyebrow"><span className="eyebrow-line" /> QUẢN TRỊ HỆ THỐNG</div>
+        <h1>Bảng điều khiển</h1>
+      </div>
+      {notice && <p style={{ color: '#9b5b46' }}>{notice}</p>}
+      {stats && (
+        <div className="profile-stats" style={{ marginBottom: 20 }}>
+          <div><strong>{stats.totalUsers}</strong><span>Người dùng</span></div>
+          <div><strong>{stats.totalAuctions}</strong><span>Phiên</span></div>
+          <div><strong>{stats.activeAuctions}</strong><span>Đang hoạt động</span></div>
+          <div><strong>{stats.totalOrders}</strong><span>Đơn hàng</span></div>
+          <div><strong>{formatPrice(stats.totalRevenue, language)}</strong><span>Doanh thu</span></div>
+        </div>
+      )}
+      <h2 style={{ color: '#294638', marginTop: 24 }}>Phiên đấu giá chờ duyệt</h2>
+      {pending.length === 0 ? (
+        <p style={{ color: '#85857a' }}>Không có phiên nào chờ duyệt.</p>
+      ) : pending.map((a) => (
+        <div key={a.id} className="profile-card" style={{ padding: 16, marginTop: 8 }}>
+          <div style={{ fontWeight: 600, color: '#294638' }}>{a.product?.name}</div>
+          <div style={{ fontSize: 12, color: '#85857a' }}>{formatPrice(a.startingPrice, language)}</div>
+          <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
+            <button className="profile-action" onClick={() => review(a.id, 'APPROVED')}>Duyệt</button>
+            <button className="profile-signout" style={{ width: 'auto', padding: '9px 14px' }} onClick={() => review(a.id, 'REJECTED')}>Từ chối</button>
+          </div>
+        </div>
+      ))}
+      <h2 style={{ color: '#294638', marginTop: 24 }}>Người dùng</h2>
+      {users.map((u) => (
+        <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderTop: '1px solid #eeece4' }}>
+          <span style={{ color: '#355342' }}>{u.fullName} <span style={{ color: '#999', fontSize: 12 }}>({u.email})</span></span>
+          <button className="profile-signout" style={{ width: 'auto', padding: '6px 12px' }} onClick={() => toggleUser(u.id, u.status === 'ACTIVE' ? 'BANNED' : 'ACTIVE')}>
+            {u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
+          </button>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function App() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { user: authUser, login: authLogin, register: authRegister, logout: authLogout, refreshUser } = useAuth()
+  const signedInUser = authUser?.fullName || ''
+  const signedInEmail = authUser?.email || ''
+  const [serverLots, setServerLots] = useState([])
+  const [dynamicCategories, setDynamicCategories] = useState(categories)
   const [customLots, setCustomLots] = useState(loadCreatedLots)
-  const allLots = useMemo(() => [...lots, ...customLots], [customLots])
+  const allLots = useMemo(() => [...serverLots, ...customLots], [serverLots, customLots])
   const [language, setLanguage] = useState(() => {
     const savedLanguage = window.localStorage.getItem('found-language')
     return translations[savedLanguage] ? savedLanguage : 'en'
@@ -1040,17 +1233,19 @@ function App() {
   const t = translations[language]
   const isProfile = location.pathname === '/profile'
   const isCreateAuction = location.pathname === '/create-auction'
+  const isWallet = location.pathname === '/wallet'
+  const isAdmin = location.pathname === '/admin'
   const authMode = location.pathname === '/signup'
     ? 'signup'
     : location.pathname === '/login'
       ? 'login'
       : null
   const contentPath = authMode ? location.state?.from || '/' : location.pathname
-  const productMatch = contentPath.match(/^\/product\/(\d+)\/?$/)
-  const currentProduct = productMatch ? allLots.find((lot) => lot.id === Number(productMatch[1])) : null
+  const productMatch = contentPath.match(/^\/product\/([0-9a-fA-F-]+)\/?$/)
+  const currentProduct = productMatch ? allLots.find((lot) => lot.id === productMatch[1]) : null
   const displayedProduct = currentProduct ? localizeLot(currentProduct, language, t) : null
   const displayedProductTitle = displayedProduct?.title
-  const isNotFound = !authMode && !isProfile && !isCreateAuction && location.pathname !== '/' && !currentProduct
+  const isNotFound = !authMode && !isProfile && !isCreateAuction && !isWallet && !isAdmin && location.pathname !== '/' && !currentProduct
   const [activeCategory, setActiveCategory] = useState('All lots')
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState('ending')
@@ -1073,8 +1268,6 @@ function App() {
   )
   const [toast, setToast] = useState('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [signedInUser, setSignedInUser] = useState('')
-  const [signedInEmail, setSignedInEmail] = useState('')
   const [bidLotId, setBidLotId] = useState(null)
   const bidLot = allLots.find((lot) => lot.id === bidLotId)
 
@@ -1108,10 +1301,108 @@ function App() {
   }, [customLots])
 
   useEffect(() => {
-    if ((isProfile || isCreateAuction) && !signedInUser) {
+    let cancelled = false
+    async function loadMarketplace() {
+      try {
+        const [cats, auctions] = await Promise.all([
+          api.get('/categories?limit=100'),
+          api.get('/auctions?limit=100&sortBy=endTime&order=asc'),
+        ])
+        if (cancelled) return
+        const catItems = cats?.items || []
+        if (catItems.length) {
+          setDynamicCategories([
+            { name: 'All lots', icon: 'grid', count: '0', id: '' },
+            ...catItems.map((c) => ({ name: c.name, icon: 'grid', count: '0', id: c.id })),
+          ])
+        }
+        const lots = (auctions?.items || []).map(mapAuctionToLot)
+        setServerLots(lots)
+        setRemainingTimes((current) => ({
+          ...current,
+          ...Object.fromEntries(
+            lots.map((lot) => [lot.id, Math.max(0, Math.ceil((Date.parse(lot.endsAt) - Date.now()) / 1000))]),
+          ),
+        }))
+        setAuctionState((current) => ({
+          bids: { ...current.bids, ...Object.fromEntries(lots.map((lot) => [lot.id, lot.currentBid])) },
+          bidCounts: { ...current.bidCounts, ...Object.fromEntries(lots.map((lot) => [lot.id, lot.bids])) },
+          bidHistory: { ...current.bidHistory, ...Object.fromEntries(lots.map((lot) => [lot.id, []])) },
+        }))
+      } catch (error) {
+        console.warn('Không thể tải dữ liệu từ server:', error)
+      }
+    }
+    loadMarketplace()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!authUser) return undefined
+    const socket = getSocket()
+    const onBidPlaced = (payload) => {
+      const lotId = payload?.auctionId
+      if (!lotId) return
+      setAuctionState((current) => ({
+        bids: { ...current.bids, [lotId]: Number(payload.currentPrice) },
+        bidCounts: { ...current.bidCounts, [lotId]: payload.bidCount },
+        bidHistory: {
+          ...current.bidHistory,
+          [lotId]: [
+            {
+              amount: Number(payload.bid?.amount),
+              bidder: payload.bid?.bidder?.fullName,
+              timestamp: payload.bid?.createdAt,
+            },
+            ...(current.bidHistory[lotId] || []),
+          ].slice(-100),
+        },
+      }))
+      setRemainingTimes((current) => ({
+        ...current,
+        [lotId]: payload.endTime
+          ? Math.max(0, Math.ceil((new Date(payload.endTime) - Date.now()) / 1000))
+          : current[lotId],
+      }))
+    }
+    socket.on('bid:placed', onBidPlaced)
+    return () => socket.off('bid:placed', onBidPlaced)
+  }, [authUser])
+
+  useEffect(() => {
+    if (!currentProduct || !authUser) return undefined
+    const socket = getSocket()
+    socket.emit('auction:join', currentProduct.id)
+    return () => socket.emit('auction:leave', currentProduct.id)
+  }, [currentProduct?.id, authUser])
+
+  useEffect(() => {
+    if (!currentProduct) return undefined
+    let cancelled = false
+    api.get(`/bids/auctions/${currentProduct.id}?limit=50`).then((data) => {
+      if (cancelled) return
+      const items = (data?.items || []).map((b) => ({
+        amount: Number(b.amount),
+        bidder: b.bidder?.fullName,
+        timestamp: b.createdAt,
+      }))
+      setAuctionState((current) => ({
+        ...current,
+        bidHistory: { ...current.bidHistory, [currentProduct.id]: items },
+      }))
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [currentProduct?.id])
+
+  useEffect(() => {
+    if ((isProfile || isCreateAuction || isWallet) && !signedInUser) {
       navigate('/login', { state: { from: location.pathname }, replace: true })
     }
-  }, [isCreateAuction, isProfile, location.pathname, navigate, signedInUser])
+  }, [isCreateAuction, isProfile, isWallet, location.pathname, navigate, signedInUser])
 
   useEffect(() => {
     document.title = displayedProductTitle
@@ -1193,88 +1484,94 @@ function App() {
     setBidLotId(id)
   }
 
-  function placeBid(id, amount) {
+  async function placeBid(id, amount) {
     const lot = allLots.find((item) => item.id === id)
     if (!lot || !signedInUser || remainingTimes[id] <= 0) return
-    const minimumBid = bids[id] + minimumBidIncrement
+    const minimumBid = bids[id] + (lot.increment || minimumBidIncrement)
     if (!Number.isSafeInteger(amount) || amount < minimumBid) {
       setToast(t.bidMustBeAtLeast(formatPrice(minimumBid, language)))
       return
     }
 
-    setAuctionState((current) => ({
-      bids: { ...current.bids, [id]: amount },
-      bidCounts: { ...current.bidCounts, [id]: current.bidCounts[id] + 1 },
-      bidHistory: {
-        ...current.bidHistory,
-        [id]: [
-          ...current.bidHistory[id],
-          {
-            amount,
-            bidder: signedInUser,
-            bidderEmail: signedInEmail,
-            timestamp: new Date().toISOString(),
-          },
-        ].slice(-100),
-      },
-    }))
-    setBidLotId(null)
-    setToast(t.bidToast(localizeLot(lot, language, t).title))
+    try {
+      const result = await api.post(`/bids/auctions/${id}`, { amount })
+      setAuctionState((current) => ({
+        bids: { ...current.bids, [id]: Number(result.currentPrice) },
+        bidCounts: { ...current.bidCounts, [id]: result.bidCount },
+        bidHistory: {
+          ...current.bidHistory,
+          [id]: [
+            {
+              amount: Number(result.bid.amount),
+              bidder: result.bid.bidder?.fullName,
+              timestamp: result.bid.createdAt,
+            },
+            ...(current.bidHistory[id] || []),
+          ].slice(-100),
+        },
+      }))
+      setRemainingTimes((current) => ({
+        ...current,
+        [id]: Math.max(0, Math.ceil((new Date(result.endTime) - Date.now()) / 1000)),
+      }))
+      setBidLotId(null)
+      setToast(t.bidToast(localizeLot(lot, language, t).title))
+    } catch (error) {
+      setToast(error.message)
+    }
   }
 
   function openAuth(mode) {
     navigate(`/${mode}`, { state: { from: location.pathname } })
   }
 
-  function createAuction(values) {
+  async function createAuction(values) {
     const now = new Date()
     const durationSeconds = values.durationHours * 3600
-    const id = Math.max(Date.now(), ...allLots.map((lot) => lot.id + 1))
-    const image = values.image || 'https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=900&q=85'
-    const detailImage = image.replace('w=900', 'w=1100')
-    const newLot = {
-      id,
-      title: values.title,
-      category: values.category,
-      image,
-      currentBid: values.startingBid,
-      startingBid: values.startingBid,
-      bids: 0,
-      endsIn: '',
-      remainingSeconds: durationSeconds,
-      startsAt: now.toISOString(),
-      endsAt: new Date(now.getTime() + durationSeconds * 1000).toISOString(),
-      seller: signedInUser,
-      sellerEmail: signedInEmail,
-      badge: 'NEW',
-      condition: values.condition,
-      detail: {
-        description: values.description,
-        story: t.sellerStory(signedInUser),
-        material: t.sellerProvided,
-        dimensions: t.sellerProvided,
-        origin: t.sellerProvided,
-        includes: t.sellerProvided,
-        image: detailImage,
-      },
+    try {
+      const category = dynamicCategories.find((c) => c.name === values.category)
+      const product = await api.post('/products', {
+        name: values.title,
+        categoryId: category?.id || null,
+        condition: values.condition || 'Mới',
+        description: values.description || null,
+        imageUrls: values.image ? [values.image] : [],
+        specifications: null,
+      })
+      const startTime = new Date(now.getTime() + 60_000)
+      const auction = await api.post('/auctions', {
+        productId: product.id,
+        startingPrice: values.startingBid,
+        customIncrement: Math.max(1, Math.round(values.startingBid * 0.05)),
+        buyNowPrice: null,
+        softCloseSeconds: 30,
+        startTime: startTime.toISOString(),
+        endTime: new Date(startTime.getTime() + durationSeconds * 1000).toISOString(),
+      })
+      const newLot = mapAuctionToLot({ ...auction, product })
+      setCustomLots((current) => [...current, newLot])
+      setRemainingTimes((current) => ({ ...current, [newLot.id]: durationSeconds }))
+      setAuctionState((current) => ({
+        bids: { ...current.bids, [newLot.id]: values.startingBid },
+        bidCounts: { ...current.bidCounts, [newLot.id]: 0 },
+        bidHistory: { ...current.bidHistory, [newLot.id]: [] },
+      }))
+      setToast(t.auctionCreatedToast)
+      navigate(`/product/${newLot.id}`)
+    } catch (error) {
+      setToast(error.message)
     }
-
-    setCustomLots((current) => [...current, newLot])
-    setRemainingTimes((current) => ({ ...current, [id]: durationSeconds }))
-    setAuctionState((current) => ({
-      bids: { ...current.bids, [id]: values.startingBid },
-      bidCounts: { ...current.bidCounts, [id]: 0 },
-      bidHistory: { ...current.bidHistory, [id]: [] },
-    }))
-    setToast(t.auctionCreatedToast)
-    navigate(`/product/${id}`)
   }
 
-  function completeAuthentication(name, email) {
-    setSignedInUser(name || t.noUser)
-    setSignedInEmail(email || '')
-    navigate(location.state?.from || '/', { replace: true })
-    setToast(t.welcomeToast(name || t.noUser))
+  async function completeAuthentication({ name, email, password, isSignUp }) {
+    try {
+      if (isSignUp) await authRegister(name, email, password)
+      else await authLogin(email, password)
+      navigate(location.state?.from || '/', { replace: true })
+      setToast(t.welcomeToast(name || email.split('@')[0]))
+    } catch (error) {
+      setToast(error.message)
+    }
   }
 
   function closeAuthentication() {
@@ -1312,6 +1609,12 @@ function App() {
           >
             {t.createAuction}
           </Link>
+          {signedInUser && (
+            <Link className="nav-link" to="/wallet">Ví</Link>
+          )}
+          {authUser?.role === 'ADMIN' && (
+            <Link className="nav-link" to="/admin">Quản trị</Link>
+          )}
         </nav>
         <div className="header-actions">
           <label className="language-control">
@@ -1384,33 +1687,17 @@ function App() {
                 ...lot,
                 currentBid: bids[lot.id] ?? lot.currentBid,
               }))}
-              onProfileUpdate={(name) => {
-                if (signedInEmail) {
-                  setCustomLots((current) => current.map((lot) =>
-                    !lot.sellerEmail && lot.seller === signedInUser
-                      ? { ...lot, sellerEmail: signedInEmail }
-                      : lot,
-                  ))
-                  setAuctionState((current) => ({
-                    ...current,
-                    bidHistory: Object.fromEntries(
-                      Object.entries(current.bidHistory).map(([id, history]) => [
-                        id,
-                        history.map((entry) =>
-                          !entry.bidderEmail && entry.bidder === signedInUser
-                            ? { ...entry, bidderEmail: signedInEmail }
-                            : entry,
-                        ),
-                      ]),
-                    ),
-                  }))
+              onProfileUpdate={async (name) => {
+                try {
+                  await api.patch('/auth/me', { fullName: name })
+                  await refreshUser()
+                  setToast(t.profileUpdatedToast)
+                } catch (error) {
+                  setToast(error.message)
                 }
-                setSignedInUser(name)
-                setToast(t.profileUpdatedToast)
               }}
-              onSignOut={() => {
-                setSignedInUser('')
-                setSignedInEmail('')
+              onSignOut={async () => {
+                await authLogout()
                 navigate('/', { replace: true })
                 setToast(t.signedOutToast)
               }}
@@ -1419,7 +1706,11 @@ function App() {
             />
           )
         ) : isCreateAuction ? (
-          signedInUser && <CreateAuction onCreate={createAuction} t={t} />
+          signedInUser && <CreateAuction onCreate={createAuction} categories={dynamicCategories} t={t} />
+        ) : isWallet ? (
+          signedInUser && <WalletSection user={authUser} language={language} />
+        ) : isAdmin ? (
+          authUser?.role === 'ADMIN' ? <AdminSection language={language} /> : null
         ) : currentProduct ? (
           <ProductDetail
             bid={bids[currentProduct.id]}
@@ -1517,7 +1808,7 @@ function App() {
             <aside aria-label={t.browseCategories} className="category-sidebar">
               <div className="sidebar-label">{t.browseBy}</div>
               <nav className="category-list">
-                {categories.map((category) => (
+                {dynamicCategories.map((category) => (
                   <button
                     aria-current={activeCategory === category.name && !savedOnly ? 'page' : undefined}
                     className={`category-button ${activeCategory === category.name && !savedOnly ? 'category-active' : ''}`}
@@ -1527,7 +1818,7 @@ function App() {
                   >
                     <span className="category-name">
                       <Icon name={category.icon} size={18} />
-                      {t.categoryNames[category.name]}
+                      {t.categoryNames[category.name] || category.name}
                     </span>
                     <span className="category-count">{category.count}</span>
                   </button>

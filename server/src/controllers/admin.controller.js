@@ -3,6 +3,7 @@ import {
     getAdminPendingAuctions,
     reviewPendingAuction,
 } from "../services/auction.service.js";
+import { countUsers, findUsers, getStats, setUserStatus } from "../repositories/admin.repository.js";
 import { sendError, sendInternalError } from "../utils/api-response.js";
 import { isUuid, parsePagination } from "../utils/request-validation.js";
 
@@ -96,5 +97,86 @@ export const reviewAuction = async (req, res) => {
         return res.status(200).json({ success: true, data: result.auction });
     } catch (error) {
         return sendInternalError(res, error, "moderate auction");
+    }
+};
+
+export const getUsers = async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+
+    const pagination = parsePagination(req.query);
+    if (pagination.error) {
+        return sendError(res, 400, "BAD_REQUEST", pagination.error, pagination.details);
+    }
+
+    let search;
+    if (req.query.search !== undefined) {
+        if (typeof req.query.search !== "string" || req.query.search.length > 200) {
+            return sendError(res, 400, "BAD_REQUEST", "search must be a string of at most 200 characters.");
+        }
+        search = req.query.search.trim() || undefined;
+    }
+
+    try {
+        const skip = (pagination.page - 1) * pagination.limit;
+        const [items, total] = await Promise.all([
+            findUsers({ skip, take: pagination.limit, search }),
+            countUsers(search),
+        ]);
+        return res.status(200).json({
+            success: true,
+            data: {
+                items: items.map((user) => ({ ...user, balance: user.balance.toString() })),
+                pagination: {
+                    page: pagination.page,
+                    limit: pagination.limit,
+                    total,
+                    totalPages: Math.ceil(total / pagination.limit),
+                },
+            },
+        });
+    } catch (error) {
+        return sendInternalError(res, error, "list users for admin");
+    }
+};
+
+export const updateUserStatus = async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+
+    const { userId } = req.params;
+    if (!isUuid(userId)) {
+        return sendError(res, 400, "BAD_REQUEST", "userId must be a valid UUID.", {
+            userId: "Invalid UUID format.",
+        });
+    }
+
+    const { status } = req.body ?? {};
+    if (!["ACTIVE", "BANNED"].includes(status)) {
+        return sendError(res, 400, "BAD_REQUEST", "status must be ACTIVE or BANNED.", {
+            status: "Invalid status.",
+        });
+    }
+
+    try {
+        const user = await setUserStatus(userId, status);
+        return res.status(200).json({
+            success: true,
+            data: { ...user, balance: user.balance.toString() },
+        });
+    } catch (error) {
+        if (error.code === "P2025") {
+            return sendError(res, 404, "USER_NOT_FOUND", "User not found.");
+        }
+        return sendInternalError(res, error, "update user status");
+    }
+};
+
+export const getDashboardStats = async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+
+    try {
+        const stats = await getStats();
+        return res.status(200).json({ success: true, data: stats });
+    } catch (error) {
+        return sendInternalError(res, error, "get admin stats");
     }
 };
