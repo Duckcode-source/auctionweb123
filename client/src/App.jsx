@@ -1111,6 +1111,104 @@ function AuthenticationModal({ mode, onClose, onModeChange, onSuccess, t }) {
   )
 }
 
+function HowItWorksPage({ t }) {
+  return (
+    <article aria-labelledby="how-page-title" className="info-page how-page">
+      <header className="info-page-hero">
+        <div className="eyebrow"><span className="eyebrow-line" /> {t.howPageEyebrow}</div>
+        <h1 id="how-page-title">{t.howPageTitle}</h1>
+        <p>{t.howPageDescription}</p>
+      </header>
+      <section aria-labelledby="buyer-journey-title" className="info-journey">
+        <div className="info-section-heading">
+          <div className="eyebrow"><span className="eyebrow-line" /> {t.explore}</div>
+          <h2 id="buyer-journey-title">{t.buyerJourneyTitle}</h2>
+        </div>
+        <div className="info-step-grid">
+          {t.buyerSteps.map((step, index) => (
+            <article className="info-step-card" key={step.title}>
+              <span className="info-step-number">{String(index + 1).padStart(2, '0')}</span>
+              <h3>{step.title}</h3>
+              <p>{step.description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section aria-labelledby="seller-journey-title" className="info-journey info-journey-muted">
+        <div className="info-section-heading">
+          <div className="eyebrow"><span className="eyebrow-line" /> {t.createAuction}</div>
+          <h2 id="seller-journey-title">{t.sellerJourneyTitle}</h2>
+        </div>
+        <div className="info-step-grid">
+          {t.sellerSteps.map((step, index) => (
+            <article className="info-step-card" key={step.title}>
+              <span className="info-step-number">{String(index + 1).padStart(2, '0')}</span>
+              <h3>{step.title}</h3>
+              <p>{step.description}</p>
+            </article>
+          ))}
+        </div>
+        <p className="info-demo-note"><Icon name="shield" size={18} /> {t.howDemoNote}</p>
+      </section>
+      <div className="info-page-footer">
+        <Link className="hero-cta" to="/#auctions">{t.howExploreCta} <Icon name="arrow" size={17} /></Link>
+      </div>
+    </article>
+  )
+}
+
+function CommunityPage({ t }) {
+  return (
+    <article aria-labelledby="community-page-title" className="info-page community-page">
+      <header className="info-page-hero">
+        <div className="eyebrow"><span className="eyebrow-line" /> {t.communityPageEyebrow}</div>
+        <h1 id="community-page-title">{t.communityPageTitle}</h1>
+        <p>{t.communityPageDescription}</p>
+      </header>
+      <section aria-label={t.communityPageEyebrow} className="community-values-grid">
+        {t.communityValues.map((value, index) => (
+          <article className="community-value-card" key={value.title}>
+            <span className="community-value-mark" aria-hidden="true">
+              {index === 0 ? <Icon name="sparkles" size={22} /> : index === 1 ? <Icon name="heart" size={22} /> : <Icon name="bag" size={22} />}
+            </span>
+            <h2>{value.title}</h2>
+            <p>{value.description}</p>
+          </article>
+        ))}
+      </section>
+      <section aria-labelledby="community-guidelines-title" className="community-guidelines">
+        <div className="info-section-heading">
+          <div className="eyebrow"><span className="eyebrow-line" /> {t.community}</div>
+          <h2 id="community-guidelines-title">{t.communityGuidelinesTitle}</h2>
+        </div>
+        <div className="community-guidelines-list">
+          {t.communityGuidelines.map((guideline, index) => (
+            <article className="community-guideline" key={guideline.title}>
+              <span>{String(index + 1).padStart(2, '0')}</span>
+              <div>
+                <h3>{guideline.title}</h3>
+                <p>{guideline.description}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section className="community-join">
+        <span className="closing-mark" aria-hidden="true">✳</span>
+        <div>
+          <div className="eyebrow">{t.goodThingsComeAround}</div>
+          <h2>{t.communityJoinTitle}</h2>
+          <p>{t.communityJoinDescription}</p>
+        </div>
+        <div className="community-join-actions">
+          <Link className="closing-cta" to="/signup">{t.communityJoinCta} <Icon name="arrow" size={17} /></Link>
+          <Link className="community-text-link" to="/#auctions">{t.communityExploreCta}</Link>
+        </div>
+      </section>
+    </article>
+  )
+}
+
 function App() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -1119,11 +1217,13 @@ function App() {
   const allLots = useMemo(() => [...lots, ...customLots], [customLots])
   const [language, setLanguage] = useState(() => {
     const savedLanguage = window.localStorage.getItem('found-language')
-    return translations[savedLanguage] ? savedLanguage : 'en'
+    return translations[savedLanguage] ? savedLanguage : 'vi'
   })
   const t = translations[language]
   const isProfile = location.pathname === '/profile'
   const isCreateAuction = location.pathname === '/create-auction'
+  const isHowItWorks = location.pathname === '/how-it-works'
+  const isCommunity = location.pathname === '/community'
   const authMode = location.pathname === '/signup'
     ? 'signup'
     : location.pathname === '/login'
@@ -1134,7 +1234,8 @@ function App() {
   const currentProduct = productMatch ? allLots.find((lot) => lot.id === Number(productMatch[1])) : null
   const displayedProduct = currentProduct ? localizeLot(currentProduct, language, t) : null
   const displayedProductTitle = displayedProduct?.title
-  const isNotFound = !authMode && !isProfile && !isCreateAuction && location.pathname !== '/' && !currentProduct
+  const isExploreActive = location.pathname === '/' || Boolean(currentProduct)
+  const isNotFound = !authMode && !isProfile && !isCreateAuction && !isHowItWorks && !isCommunity && location.pathname !== '/' && !currentProduct
   const [activeCategory, setActiveCategory] = useState('All lots')
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState('ending')
@@ -1212,6 +1313,10 @@ function App() {
         ? `${t.profileTitle} · Found`
         : isCreateAuction
           ? `${t.createAuctionTitle} · Found`
+        : isHowItWorks
+          ? `${t.howPageTitle} · Found`
+          : isCommunity
+            ? `${t.communityPageTitle} · Found`
       : authMode === 'signup'
         ? `${t.createAccount} · Found`
         : authMode === 'login'
@@ -1219,12 +1324,19 @@ function App() {
           : isNotFound
             ? t.notFoundTitle
             : t.homeTitle
-  }, [authMode, displayedProductTitle, isCreateAuction, isNotFound, isProfile, t])
+  }, [authMode, displayedProductTitle, isCommunity, isCreateAuction, isHowItWorks, isNotFound, isProfile, t])
 
   useEffect(() => {
     const description = document.querySelector('meta[name="description"]')
-    if (description) description.setAttribute('content', t.metaDescription)
-  }, [t])
+    if (description) {
+      const content = isHowItWorks
+        ? t.howPageDescription
+        : isCommunity
+          ? t.communityPageDescription
+          : t.metaDescription
+      description.setAttribute('content', content)
+    }
+  }, [isCommunity, isHowItWorks, t])
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -1414,9 +1526,9 @@ function App() {
           <span className="wordmark-caption">{t.tagline}</span>
         </Link>
         <nav aria-label={t.mainNavigation} className={`main-nav ${mobileMenuOpen ? 'nav-open' : ''}`}>
-          <Link className="nav-link nav-link-active" to="/#auctions">{t.explore}</Link>
-          <Link className="nav-link" to="/#how-it-works">{t.howItWorks}</Link>
-          <Link className="nav-link" to="/#community">{t.community}</Link>
+          <Link className={`nav-link ${isExploreActive ? 'nav-link-active' : ''}`} to="/#auctions">{t.explore}</Link>
+          <Link className={`nav-link ${isHowItWorks ? 'nav-link-active' : ''}`} to="/how-it-works">{t.howItWorks}</Link>
+          <Link className={`nav-link ${isCommunity ? 'nav-link-active' : ''}`} to="/community">{t.community}</Link>
           <Link
             className="nav-link mobile-create-link"
             state={{ from: '/create-auction' }}
@@ -1532,6 +1644,10 @@ function App() {
           )
         ) : isCreateAuction ? (
           signedInUser && <CreateAuction onCreate={createAuction} t={t} />
+        ) : isHowItWorks ? (
+          <HowItWorksPage t={t} />
+        ) : isCommunity ? (
+          <CommunityPage t={t} />
         ) : currentProduct ? (
           <ProductDetail
             bid={bids[currentProduct.id]}

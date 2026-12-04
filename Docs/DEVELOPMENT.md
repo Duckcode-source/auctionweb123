@@ -52,9 +52,9 @@ For a future server/API handoff, see the [backend integration guide](./BACKEND-I
 ## State and data
 
 - Auction lots and product specifications are static arrays/objects in `App.jsx`.
-- Countdown, bids, bid counts, favorites, and demo identity are in-memory React state.
-- The only persisted user preference is the language code in `localStorage` under `found-language`.
-- No backend API or server integration is currently configured.
+- Countdown, bids, bid counts, favorites, demo identity, created lots, and verification records are managed in React state.
+- Demo data is persisted to `localStorage` under `found-language`, `found-saved-lots`, `found-demo-auction-state`, `found-created-lots`, and `found-verifications`.
+- No backend API or server integration is currently configured. Browser storage is not an authentication or data-integrity boundary.
 
 ## Adding a product
 

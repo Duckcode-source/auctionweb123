@@ -4,6 +4,11 @@ This folder is the documentation home for the Online-auction frontend. Start wit
 
 ## Guides
 
+- [Báo cáo front-end tốt nghiệp](./FRONTEND-THESIS.md)
+- [Công nghệ và kiến trúc front-end](./FRONTEND-ARCHITECTURE.md)
+- [Thiết kế màn hình và trải nghiệm](./FRONTEND-SCREENS-UX.md)
+- [Trạng thái, dữ liệu và tương tác](./FRONTEND-STATE-FLOW.md)
+- [Kiểm thử, tối ưu và triển khai](./FRONTEND-TESTING-DEPLOYMENT.md)
 - [Project overview and feature guide](./FEATURES.md)
 - [Development, routes, and implementation notes](./DEVELOPMENT.md)
 - [Language support and translation workflow](./LOCALIZATION.md)
