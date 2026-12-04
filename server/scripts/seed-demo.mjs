@@ -6,15 +6,12 @@ import { createHash } from "node:crypto";
 import { pool, one, transaction } from "../src/config/database.js";
 import { hashPassword } from "../src/utils/password.js";
 import { demoCategories } from "./demo-catalog.mjs";
+import { assertSeedTarget } from "./seed-target.mjs";
 
 const batch = process.argv.find((value) => value.startsWith("--batch="))?.slice(8) || "showcase-v1";
 if (!/^[a-zA-Z0-9_-]{1,50}$/.test(batch))
   throw new Error("Tên batch chỉ gồm chữ, số, gạch ngang và gạch dưới.");
-if (
-  !process.env.DATABASE_URL ||
-  !["localhost", "127.0.0.1", "::1"].includes(new URL(process.env.DATABASE_URL).hostname)
-)
-  throw new Error("Chỉ thêm dữ liệu mẫu vào PostgreSQL local.");
+assertSeedTarget();
 if (!process.env.SEED_PASSWORD || process.env.SEED_PASSWORD.length < 12)
   throw new Error("Cần SEED_PASSWORD ít nhất 12 ký tự trong .env.");
 const DAY = 86400000,
