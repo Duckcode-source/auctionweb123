@@ -1,0 +1,106 @@
+/**
+ * Mô tả địa chỉ API theo thao tác người dùng; dùng khi xuất danh sách API và chú thích controller.
+ */
+export const apiDescriptions = {
+  "POST auth/register": "Tạo tài khoản người dùng và ví nội bộ.",
+  "POST auth/login": "Đăng nhập bằng email/mật khẩu, trả tài khoản và token phiên.",
+  "GET auth/me": "Lấy thông tin tài khoản đang đăng nhập.",
+  "POST auth/logout": "Thu hồi phiên đăng nhập hiện tại.",
+  "POST auth/profile": "Cập nhật tên hiển thị của chính người đang đăng nhập.",
+  "GET auctions/rules": "Công bố phương thức và phiên bản quy chế hiện hành.",
+  "GET auctions/:auctionId/result":
+    "Công bố kết quả sau khi phiên đã chốt; dùng mã người tham gia.",
+  "GET auctions": "Tìm, lọc và phân trang các phiên đã được duyệt.",
+  "POST auctions": "Đăng sản phẩm cùng phiên mới để chờ duyệt; hỗ trợ input productId của API gốc.",
+  "GET auctions/:auctionId":
+    "Xem chi tiết sản phẩm, giá, lịch sử và thông tin tham gia của người xem.",
+  "GET auctions/:auctionId/bids":
+    "Xem lịch sử những lượt trả giá đã được chấp nhận, có phân trang.",
+  "POST auctions/:auctionId/join":
+    "Xác nhận quy chế và giữ cọc cho phiên đã duyệt, kể cả trước giờ mở.",
+  "POST auctions/:auctionId/bids": "Kiểm tra và ghi một lượt trả giá; chống ghi trùng khi gửi lại.",
+  "POST auctions/:auctionId/cancel": "Hủy phiên đủ điều kiện và hoàn các khoản cọc đang giữ.",
+  "PATCH auctions/:auctionId/cancel": "Đường dẫn tương thích để hủy phiên, cùng quy tắc hoàn cọc.",
+  "PATCH auctions/:auctionId": "Sửa phiên chưa mở và chưa có cọc/bid; đưa về chờ duyệt lại.",
+  "GET me/auctions": "Xem những phiên do chính tài khoản đăng bán.",
+  "GET me/bids": "Xem các lượt trả giá gần nhất của chính tài khoản.",
+  "GET admin/reports/auctions":
+    "Lọc kết quả phiên và tổng hợp giá thắng, đơn trả tiền và tình hình cọc.",
+  "GET admin/reports/auctions.csv": "Tải báo cáo theo bộ lọc thành CSV UTF-8, tối đa 5.000 phiên.",
+  "GET admin/auctions": "Xem các phiên gần nhất để quản trị và xét duyệt.",
+  "GET admin/auctions/pending": "Xem danh sách phiên chờ quản trị viên duyệt.",
+  "GET admin/auctions/:auctionId": "Xem thông tin một phiên trong màn quản trị.",
+  "POST admin/auctions/:auctionId/review":
+    "Duyệt hoặc từ chối phiên kèm lý do, thông báo cho người bán.",
+  "PATCH admin/auctions/:auctionId/moderation":
+    "Đường dẫn tương thích của thao tác duyệt/từ chối phiên.",
+  "GET admin/users": "Xem các tài khoản gần nhất để xác minh.",
+  "POST admin/users/:userId/verify":
+    "Xác nhận hoặc gỡ trạng thái đã xác minh thủ công của tài khoản.",
+  "GET admin/stats": "Xem số tài khoản/phiên/bid và doanh số các đơn đã thanh toán.",
+  "GET wallet": "Xem số dư khả dụng, tiền đang giữ và lịch sử ví của chính tài khoản.",
+  "POST wallet/topups": "Nạp tiền giả vào ví khi chế độ nạp demo được bật.",
+  "GET me/deposits": "Xem các khoản đặt cọc và trạng thái giữ/hoàn/khấu trừ/mất cọc.",
+  "GET me/participations": "Xem các phiên mà chính tài khoản đã đăng ký cọc.",
+  "GET orders": "Xem đơn mua và đơn bán của chính tài khoản.",
+  "GET orders/:orderId": "Xem một đơn hàng nếu có quyền truy cập.",
+  "POST orders/:orderId/pay": "Người thắng trả đơn bằng ví; trừ cọc và phần còn lại đúng một lần.",
+  "GET notifications": "Xem thông báo của chính tài khoản, phân trang và số chưa đọc.",
+  "POST notifications/read": "Đánh dấu một thông báo đã đọc; body rỗng để đánh dấu tất cả.",
+  "PATCH notifications/read-all": "Đường dẫn tương thích để đánh dấu tất cả thông báo đã đọc.",
+  "PATCH notifications/:notificationId/read":
+    "Đường dẫn tương thích để đánh dấu một thông báo đã đọc.",
+  "GET watchlist": "Xem danh sách phiên mà chính tài khoản đã lưu.",
+  "POST watchlist": "Thêm/bỏ lưu một phiên bằng auctionId và saved.",
+  "POST watchlist/:auctionId": "Đường dẫn tương thích để thêm một phiên vào danh sách lưu.",
+  "DELETE watchlist/:auctionId": "Bỏ lưu một phiên khỏi danh sách của chính tài khoản.",
+  "GET wallet/payment-methods": "Cho biết nạp demo và VNPAY Sandbox đã được bật/cấu hình hay chưa.",
+  "GET wallet/topups/online": "Xem 100 yêu cầu nạp online gần nhất của chính tài khoản.",
+  "POST wallet/topups/online": "Tạo yêu cầu nạp VNPAY Sandbox và trả đường dẫn thanh toán đã ký.",
+  "GET wallet/topups/online/:topupId":
+    "Xem chi tiết yêu cầu nạp nếu là chủ sở hữu hoặc quản trị viên.",
+  "GET payments/vnpay/ipn":
+    "Nhận IPN; kiểm chữ ký và số tiền trước khi cộng ví trong giao dịch DB.",
+  "GET payments/vnpay/return":
+    "Nhận trình duyệt quay về từ cổng, điều hướng về ví; không cộng tiền.",
+  "GET admin/topups": "Xem 200 yêu cầu nạp online gần nhất để đối chiếu.",
+  "GET health": "Kiểm tra API và khả năng kết nối cơ sở dữ liệu.",
+  "GET categories": "Lấy danh mục đang dùng cho form và bộ lọc.",
+  "GET categories/:categoryId": "Xem chi tiết một danh mục.",
+  "POST categories": "Quản trị viên tạo danh mục sản phẩm.",
+  "PATCH categories/:categoryId": "Quản trị viên cập nhật danh mục.",
+  "GET products": "Tra cứu sản phẩm theo API quản lý sản phẩm gốc.",
+  "GET products/:productId": "Xem sản phẩm theo mã sản phẩm, khác với mã phiên đấu giá.",
+  "POST products": "Tạo riêng sản phẩm theo API gốc trước khi tạo phiên bằng productId.",
+  "PATCH products/:productId": "Sửa sản phẩm nếu có quyền và không bị khóa bởi phiên liên quan.",
+  "GET users/:userId": "Xem hồ sơ công khai được phép hiển thị của một người dùng.",
+  "GET payments/:paymentId": "Xem chứng từ thanh toán nếu có quyền truy cập.",
+  "GET bids/auctions/:auctionId": "Đường dẫn tương thích của lịch sử trả giá công khai.",
+  "POST bids/auctions/:auctionId": "Đường dẫn tương thích để trả giá; vẫn yêu cầu xác minh và cọc.",
+};
+
+export const accessDescriptions = {
+  public: "Không cần đăng nhập",
+  optional: "Khách được xem; đăng nhập để có thông tin riêng",
+  user: "Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu",
+  admin: "Chỉ quản trị viên",
+};
+
+/**
+ * Nhóm API theo mục đích để người đọc không phải tìm trong một danh sách dài.
+ */
+export function apiGroup(path) {
+  if (path.startsWith("auth/")) return "Tài khoản và đăng nhập";
+  if (path.startsWith("admin/")) return "Quản trị và báo cáo";
+  if (
+    path.startsWith("wallet") ||
+    path === "me/deposits" ||
+    path === "me/participations" ||
+    path.startsWith("payments/vnpay/")
+  )
+    return "Ví, cọc và nạp tiền";
+  if (path.startsWith("orders") || path.startsWith("payments/")) return "Đơn và thanh toán";
+  if (path.startsWith("notifications") || path.startsWith("watchlist"))
+    return "Thông báo và danh sách đã lưu";
+  return "Sản phẩm và đấu giá";
+}

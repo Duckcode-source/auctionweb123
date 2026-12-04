@@ -1,17 +1,7 @@
-# Found Online Auction
+# Found — Backend đấu giá trực tuyến
 
-A React and Vite frontend prototype for a curated online auction marketplace.
+Backend Express, PostgreSQL và Socket.IO, phát triển tiếp cấu trúc MVC. Giao diện React/Vite đang nối API nằm trong repo FE/auctionweb123.
 
-## Run locally
+Bắt đầu đọc tại [mục lục tài liệu](./Docs/README.md). Nếu cần đưa vào báo cáo, mở [ERD và chi tiết 20 bảng](./Docs/04-CO-SO-DU-LIEU.md). Cách chạy local và tài khoản mẫu nằm trong [hướng dẫn phát triển](./Docs/02-PHAT-TRIEN.md).
 
-```sh
-cd client
-npm install
-npm run dev
-```
-
-See the [`Docs/`](./Docs/README.md) folder for the product guide, development instructions, route map, and localization workflow.
-
-## Prototype note
-
-Authentication, bidding, favorites, and auction data are frontend demos. A backend is required for real accounts, payments, and persistent auctions.
+Trong server: npm ci; npm run db:migrate:deploy; npm run db:seed; npm run dev. Cần PostgreSQL và file .env theo hướng dẫn. Kiểm tra: npm run format:check, npm run check, npm test.
