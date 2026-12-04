@@ -1,17 +1,7 @@
-# Found Online Auction
+# Found — Frontend đấu giá trực tuyến
 
-A React and Vite frontend prototype for a curated online auction marketplace.
+Giao diện React/Vite sử dụng API Express và Socket.IO từ repo BE. Code chia theo page, Duck, hook và component riêng của từng trang.
 
-## Run locally
+Đọc [mục lục tài liệu](./Docs/README.md) để hiểu nghiệp vụ; xem [hướng dẫn chạy và phát triển](./Docs/02-PHAT-TRIEN.md) để chuẩn bị source. [Ảnh ERD và bảng dữ liệu](./Docs/04-CO-SO-DU-LIEU.md) dùng khi viết báo cáo.
 
-```sh
-cd client
-npm install
-npm run dev
-```
-
-See the [`Docs/`](./Docs/README.md) folder for the product guide, development instructions, route map, and localization workflow.
-
-## Prototype note
-
-Authentication, bidding, favorites, and auction data are frontend demos. A backend is required for real accounts, payments, and persistent auctions.
+Chạy trong client: npm ci, npm run dev. Kiểm tra bằng npm run format:check, npm run lint và npm run build.

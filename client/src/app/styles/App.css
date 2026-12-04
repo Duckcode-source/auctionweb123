@@ -1,3 +1,4 @@
+/* Kiểu hiển thị của layout, thanh điều hướng và trang khám phá Found. */
 .site-shell {
   min-height: 100vh;
   overflow: hidden;
@@ -99,7 +100,7 @@
   left: 0;
   height: 1px;
   background: #bc704f;
-  content: '';
+  content: "";
 }
 
 .header-actions {
@@ -256,7 +257,9 @@
   font-size: 11px;
   font-weight: 550;
   text-decoration: none;
-  transition: background 160ms ease, transform 160ms ease;
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
 }
 
 .hero-cta {
@@ -533,7 +536,9 @@
   color: #73766c;
   cursor: pointer;
   text-align: left;
-  transition: background 140ms ease, color 140ms ease;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
 }
 
 .category-name {
@@ -674,7 +679,9 @@
 .lot-card {
   min-width: 0;
   background: #fffefa;
-  transition: box-shadow 180ms ease, transform 180ms ease;
+  transition:
+    box-shadow 180ms ease,
+    transform 180ms ease;
 }
 
 .lot-card:hover {
@@ -739,7 +746,9 @@
   background: rgba(251, 250, 247, 0.94);
   color: #687365;
   cursor: pointer;
-  transition: color 150ms ease, transform 150ms ease;
+  transition:
+    color 150ms ease,
+    transform 150ms ease;
 }
 
 .favorite-button:hover {
@@ -946,7 +955,9 @@
   font-family: var(--font-body);
   font-size: 9px;
   font-weight: 600;
-  transition: background 150ms ease, color 150ms ease;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
 }
 
 .bid-button:hover {
@@ -1610,7 +1621,9 @@
   font-family: var(--font-body);
   font-size: 10px;
   font-weight: 600;
-  transition: background 150ms ease, color 150ms ease;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
 }
 
 .header-signin-button:hover {
@@ -3101,4 +3114,28 @@
   .auction-details dl {
     grid-template-columns: 1fr;
   }
+}
+
+.backend-panel {
+  max-width: 1120px;
+  margin: 24px auto;
+  padding: 24px;
+  border: 1px solid #ddd;
+  border-radius: 16px;
+}
+.backend-panel button,
+.backend-panel input {
+  padding: 8px 12px;
+  margin: 4px;
+  border: 1px solid #999;
+  border-radius: 6px;
+}
+.backend-panel button {
+  cursor: pointer;
+}
+.backend-panel h3 {
+  margin-top: 20px;
+}
+.backend-panel p {
+  overflow-wrap: anywhere;
 }

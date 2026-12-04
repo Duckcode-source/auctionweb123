@@ -1,0 +1,249 @@
+# Hướng dẫn API
+
+API là các địa chỉ để giao diện trao đổi với máy chủ. Tài liệu dành cho người nối FE hoặc kiểm tra bằng Postman. Máy chủ local mặc định là `http://localhost:5000`; tất cả đường dẫn bên dưới bắt đầu bằng `/api`.
+
+## 1. Cách đọc một API
+
+Ví dụ `POST /api/auctions/:auctionId/bids`: POST là gửi một thao tác; thay `:auctionId` bằng mã phiên thật. Dữ liệu gửi trong body dạng JSON. Tên khóa trong JSON viết đúng như ví dụ.
+
+Sau khi đăng nhập, máy chủ trả `token`. Gửi token ở header cho các API cần tài khoản:
+
+```http
+Authorization: Bearer <token nhận từ đăng nhập>
+Content-Type: application/json
+```
+
+Token xác định ai đang thao tác. Không gửi userId hoặc role trong body để tự chọn người thực hiện.
+
+## 2. Kết quả trả về
+
+Phần lớn API trả theo cấu trúc sau; dữ liệu thực nằm trong data:
+
+```json
+{ "success": true, "data": { "balance": "1000000", "locked": "100000" } }
+```
+
+Khi không thực hiện được:
+
+```json
+{ "success": false, "error": "Số dư không đủ đặt cọc." }
+```
+
+Một số API gốc trả error dưới dạng object có message. FE đã xử lý cả hai dạng. Hai ngoại lệ chủ động là CSV trả file và VNPAY callback dùng giao thức riêng.
+
+Tiền được gửi/nhận bằng chuỗi số nguyên VND như `"1000000"`; thời gian gửi bằng chuỗi ISO có múi giờ như `2026-12-10T02:00:00.000Z`. Không gửi chuỗi đã định dạng như `1.000.000đ`.
+
+| Mã HTTP   | Cách hiểu                                                   |
+| --------- | ----------------------------------------------------------- |
+| 200 / 201 | Đã xử lý hoặc đã tạo dữ liệu.                               |
+| 401       | Chưa đăng nhập hoặc phiên không còn hợp lệ.                 |
+| 403       | Thiếu quyền, chưa xác minh hoặc chưa đủ điều kiện tham gia. |
+| 404       | Không tìm thấy hoặc không được xem dữ liệu đó.              |
+| 409       | Giá/trạng thái đã thay đổi, hết giờ hoặc không đủ tiền.     |
+| 422       | Dữ liệu gửi lên không hợp lệ hoặc chưa đồng ý đúng quy chế. |
+| 429       | Gửi quá nhiều yêu cầu; chờ rồi thử lại.                     |
+| 503       | Dịch vụ chưa sẵn sàng, ví dụ VNPAY chưa có cấu hình.        |
+
+## 3. Luồng tích hợp thường dùng
+
+1. Gọi auth/login hoặc auth/register, lưu token.
+2. Đọc categories và auctions; mở chi tiết bằng **mã phiên**.
+3. Đọc wallet và detail.rules.version. Người dùng phải tự chọn đồng ý quy chế.
+4. Gọi join để giữ cọc. Đăng ký sớm được phép nếu phiên đã duyệt.
+5. Trong giờ mở, gửi bid với amount và một requestKey mới.
+6. Hết giờ, đọc result và orders. Người thắng gọi orders/:orderId/pay.
+
+### Đăng nhập
+
+```http
+POST /api/auth/login
+```
+
+```json
+{ "email": "buyer@auction.local", "password": "<mật khẩu tài khoản của bạn>" }
+```
+
+### Tạo sản phẩm và phiên trong một thao tác
+
+Lấy categoryId thật từ GET categories. Tài khoản tạo là người bán; phiên mới cần được quản trị viên duyệt.
+
+```json
+{
+  "categoryId": "<UUID danh mục>",
+  "name": "Đồng hồ đã qua sử dụng",
+  "condition": "Hoạt động tốt",
+  "description": "Mô tả tình trạng và phụ kiện",
+  "images": ["https://example.com/anh.jpg"],
+  "startingPrice": "1000000",
+  "customIncrement": "50000",
+  "depositAmount": "100000",
+  "startTime": "2026-12-10T02:00:00.000Z",
+  "endTime": "2026-12-10T03:00:00.000Z"
+}
+```
+
+Gửi body trên đến POST auctions. Giờ kết thúc phải ở tương lai và sau giờ bắt đầu. Có thể bổ sung story, shippingInfo và specifications.
+
+### Đồng ý quy chế và giữ cọc
+
+```http
+POST /api/auctions/<mã phiên>/join
+```
+
+```json
+{ "acceptRules": true, "rulesVersion": "2026-12-04" }
+```
+
+Version trong ví dụ là bản hiện tại. Client phải lấy version từ detail.rules.version hoặc GET auctions/rules thay vì coi ví dụ là giá trị cố định mãi mãi. Khi chưa mở giờ, có thể giữ cọc nhưng chưa được trả giá.
+
+### Trả giá
+
+```http
+POST /api/auctions/<mã phiên>/bids
+```
+
+```json
+{ "amount": "1050000", "requestKey": "734923b7-d8fc-45bc-a619-75d126f2253d" }
+```
+
+Mỗi thao tác mới tạo một UUID mới. Nếu mất phản hồi và kiểm tra lại cùng lượt gửi, dùng lại đúng requestKey và amount; máy chủ không tạo bid trùng. Nếu nhận 409 do giá mới, đọc lại detail.nextMinimum, cho người dùng xem và xác nhận mức mới. Không tự nâng giá thay họ.
+
+### Nạp tiền và trả đơn
+
+- Demo: POST wallet/topups với amount và requestKey, chỉ dùng khi được bật.
+- Sandbox: POST wallet/topups/online với amount và requestKey, mở checkout_url trong cùng tab. Tạo yêu cầu chưa làm tăng ví.
+- Trả đơn: POST orders/:orderId/pay với body rỗng. Cọc được khấu trừ, phần còn lại trừ từ ví và người bán được cộng tiền trong cùng giao dịch.
+
+## 4. Danh sách API đầy đủ
+
+Danh sách được tạo từ route đang đăng ký trong source. Quyền “cần đăng nhập” không có nghĩa được xem dữ liệu của người khác; API vẫn kiểm tra chủ sở hữu và điều kiện nghiệp vụ.
+
+### Tài khoản và đăng nhập
+
+| Method | Đường dẫn sau /api | Quyền                                             | Tác dụng                                                     |
+| ------ | ------------------ | ------------------------------------------------- | ------------------------------------------------------------ |
+| POST   | auth/register      | Không cần đăng nhập                               | Tạo tài khoản người dùng và ví nội bộ.                       |
+| POST   | auth/login         | Không cần đăng nhập                               | Đăng nhập bằng email/mật khẩu, trả tài khoản và token phiên. |
+| GET    | auth/me            | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Lấy thông tin tài khoản đang đăng nhập.                      |
+| POST   | auth/logout        | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Thu hồi phiên đăng nhập hiện tại.                            |
+| POST   | auth/profile       | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Cập nhật tên hiển thị của chính người đang đăng nhập.        |
+
+### Sản phẩm và đấu giá
+
+| Method | Đường dẫn sau /api         | Quyền                                             | Tác dụng                                                                       |
+| ------ | -------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| GET    | auctions/rules             | Không cần đăng nhập                               | Công bố phương thức và phiên bản quy chế hiện hành.                            |
+| GET    | auctions/:auctionId/result | Khách được xem; đăng nhập để có thông tin riêng   | Công bố kết quả sau khi phiên đã chốt; dùng mã người tham gia.                 |
+| GET    | auctions                   | Không cần đăng nhập                               | Tìm, lọc và phân trang các phiên đã được duyệt.                                |
+| POST   | auctions                   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đăng sản phẩm cùng phiên mới để chờ duyệt; hỗ trợ input productId của API gốc. |
+| GET    | auctions/:auctionId        | Khách được xem; đăng nhập để có thông tin riêng   | Xem chi tiết sản phẩm, giá, lịch sử và thông tin tham gia của người xem.       |
+| GET    | auctions/:auctionId/bids   | Khách được xem; đăng nhập để có thông tin riêng   | Xem lịch sử những lượt trả giá đã được chấp nhận, có phân trang.               |
+| POST   | auctions/:auctionId/join   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xác nhận quy chế và giữ cọc cho phiên đã duyệt, kể cả trước giờ mở.            |
+| POST   | auctions/:auctionId/bids   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Kiểm tra và ghi một lượt trả giá; chống ghi trùng khi gửi lại.                 |
+| POST   | auctions/:auctionId/cancel | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Hủy phiên đủ điều kiện và hoàn các khoản cọc đang giữ.                         |
+| PATCH  | auctions/:auctionId/cancel | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đường dẫn tương thích để hủy phiên, cùng quy tắc hoàn cọc.                     |
+| PATCH  | auctions/:auctionId        | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Sửa phiên chưa mở và chưa có cọc/bid; đưa về chờ duyệt lại.                    |
+| GET    | me/auctions                | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem những phiên do chính tài khoản đăng bán.                                   |
+| GET    | me/bids                    | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem các lượt trả giá gần nhất của chính tài khoản.                             |
+| GET    | health                     | Không cần đăng nhập                               | Kiểm tra API và khả năng kết nối cơ sở dữ liệu.                                |
+| GET    | categories                 | Không cần đăng nhập                               | Lấy danh mục đang dùng cho form và bộ lọc.                                     |
+| GET    | categories/:categoryId     | Không cần đăng nhập                               | Xem chi tiết một danh mục.                                                     |
+| POST   | categories                 | Chỉ quản trị viên                                 | Quản trị viên tạo danh mục sản phẩm.                                           |
+| PATCH  | categories/:categoryId     | Chỉ quản trị viên                                 | Quản trị viên cập nhật danh mục.                                               |
+| GET    | products                   | Không cần đăng nhập                               | Tra cứu sản phẩm theo API quản lý sản phẩm gốc.                                |
+| GET    | products/:productId        | Không cần đăng nhập                               | Xem sản phẩm theo mã sản phẩm, khác với mã phiên đấu giá.                      |
+| POST   | products                   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Tạo riêng sản phẩm theo API gốc trước khi tạo phiên bằng productId.            |
+| PATCH  | products/:productId        | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Sửa sản phẩm nếu có quyền và không bị khóa bởi phiên liên quan.                |
+| GET    | users/:userId              | Không cần đăng nhập                               | Xem hồ sơ công khai được phép hiển thị của một người dùng.                     |
+| GET    | bids/auctions/:auctionId   | Khách được xem; đăng nhập để có thông tin riêng   | Đường dẫn tương thích của lịch sử trả giá công khai.                           |
+| POST   | bids/auctions/:auctionId   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đường dẫn tương thích để trả giá; vẫn yêu cầu xác minh và cọc.                 |
+
+### Quản trị và báo cáo
+
+| Method | Đường dẫn sau /api                   | Quyền             | Tác dụng                                                                |
+| ------ | ------------------------------------ | ----------------- | ----------------------------------------------------------------------- |
+| GET    | admin/reports/auctions               | Chỉ quản trị viên | Lọc kết quả phiên và tổng hợp giá thắng, đơn trả tiền và tình hình cọc. |
+| GET    | admin/reports/auctions.csv           | Chỉ quản trị viên | Tải báo cáo theo bộ lọc thành CSV UTF-8, tối đa 5.000 phiên.            |
+| GET    | admin/auctions                       | Chỉ quản trị viên | Xem các phiên gần nhất để quản trị và xét duyệt.                        |
+| GET    | admin/auctions/pending               | Chỉ quản trị viên | Xem danh sách phiên chờ quản trị viên duyệt.                            |
+| GET    | admin/auctions/:auctionId            | Chỉ quản trị viên | Xem thông tin một phiên trong màn quản trị.                             |
+| POST   | admin/auctions/:auctionId/review     | Chỉ quản trị viên | Duyệt hoặc từ chối phiên kèm lý do, thông báo cho người bán.            |
+| PATCH  | admin/auctions/:auctionId/moderation | Chỉ quản trị viên | Đường dẫn tương thích của thao tác duyệt/từ chối phiên.                 |
+| GET    | admin/users                          | Chỉ quản trị viên | Xem các tài khoản gần nhất để xác minh.                                 |
+| POST   | admin/users/:userId/verify           | Chỉ quản trị viên | Xác nhận hoặc gỡ trạng thái đã xác minh thủ công của tài khoản.         |
+| GET    | admin/stats                          | Chỉ quản trị viên | Xem số tài khoản/phiên/bid và doanh số các đơn đã thanh toán.           |
+| GET    | admin/topups                         | Chỉ quản trị viên | Xem 200 yêu cầu nạp online gần nhất để đối chiếu.                       |
+
+### Ví, cọc và nạp tiền
+
+| Method | Đường dẫn sau /api            | Quyền                                             | Tác dụng                                                               |
+| ------ | ----------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
+| GET    | wallet                        | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem số dư khả dụng, tiền đang giữ và lịch sử ví của chính tài khoản.   |
+| POST   | wallet/topups                 | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Nạp tiền giả vào ví khi chế độ nạp demo được bật.                      |
+| GET    | me/deposits                   | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem các khoản đặt cọc và trạng thái giữ/hoàn/khấu trừ/mất cọc.         |
+| GET    | me/participations             | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem các phiên mà chính tài khoản đã đăng ký cọc.                       |
+| GET    | wallet/payment-methods        | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Cho biết nạp demo và VNPAY Sandbox đã được bật/cấu hình hay chưa.      |
+| GET    | wallet/topups/online          | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem 100 yêu cầu nạp online gần nhất của chính tài khoản.               |
+| POST   | wallet/topups/online          | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Tạo yêu cầu nạp VNPAY Sandbox và trả đường dẫn thanh toán đã ký.       |
+| GET    | wallet/topups/online/:topupId | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem chi tiết yêu cầu nạp nếu là chủ sở hữu hoặc quản trị viên.         |
+| GET    | payments/vnpay/ipn            | Không cần đăng nhập                               | Nhận IPN; kiểm chữ ký và số tiền trước khi cộng ví trong giao dịch DB. |
+| GET    | payments/vnpay/return         | Không cần đăng nhập                               | Nhận trình duyệt quay về từ cổng, điều hướng về ví; không cộng tiền.   |
+
+### Đơn và thanh toán
+
+| Method | Đường dẫn sau /api  | Quyền                                             | Tác dụng                                                           |
+| ------ | ------------------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| GET    | orders              | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem đơn mua và đơn bán của chính tài khoản.                        |
+| GET    | orders/:orderId     | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem một đơn hàng nếu có quyền truy cập.                            |
+| POST   | orders/:orderId/pay | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Người thắng trả đơn bằng ví; trừ cọc và phần còn lại đúng một lần. |
+| GET    | payments/:paymentId | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem chứng từ thanh toán nếu có quyền truy cập.                     |
+
+### Thông báo và danh sách đã lưu
+
+| Method | Đường dẫn sau /api                 | Quyền                                             | Tác dụng                                                      |
+| ------ | ---------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
+| GET    | notifications                      | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem thông báo của chính tài khoản, phân trang và số chưa đọc. |
+| POST   | notifications/read                 | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đánh dấu một thông báo đã đọc; body rỗng để đánh dấu tất cả.  |
+| PATCH  | notifications/read-all             | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đường dẫn tương thích để đánh dấu tất cả thông báo đã đọc.    |
+| PATCH  | notifications/:notificationId/read | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đường dẫn tương thích để đánh dấu một thông báo đã đọc.       |
+| GET    | watchlist                          | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Xem danh sách phiên mà chính tài khoản đã lưu.                |
+| POST   | watchlist                          | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Thêm/bỏ lưu một phiên bằng auctionId và saved.                |
+| POST   | watchlist/:auctionId               | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Đường dẫn tương thích để thêm một phiên vào danh sách lưu.    |
+| DELETE | watchlist/:auctionId               | Cần đăng nhập; có thể có thêm kiểm tra chủ sở hữu | Bỏ lưu một phiên khỏi danh sách của chính tài khoản.          |
+
+## 5. Bộ lọc và phân trang
+
+| Nhóm          | Tham số                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| GET auctions  | page, limit, search, category (UUID), status (ALL/ACTIVE/SCHEDULED/ENDED), sort (ending/newest/price-low/price-high/bids). |
+| Lịch sử bids  | page và limit.                                                                                                             |
+| Notifications | page và limit.                                                                                                             |
+| Báo cáo admin | from, to (YYYY-MM-DD); categoryId; search; status; page; limit.                                                            |
+
+Giới hạn page size ở các API phân trang chính là 100. Một số API danh sách cá nhân trả tối đa 100 bản ghi gần nhất; admin/topups trả 200. Bộ lọc báo cáo dựa trên **ngày kết thúc phiên theo giờ Việt Nam**, không phải ngày nạp tiền. CSV tối đa 5.000 phiên; header X-Export-Truncated cho biết có bị cắt bớt không.
+
+## 6. Cập nhật theo thời gian thực
+
+Socket.IO kết nối cùng địa chỉ/cổng của BE. Kết nối socket không thay cho API trả giá.
+
+| Chiều   | Tên sự kiện           | Nội dung / cách dùng                                            |
+| ------- | --------------------- | --------------------------------------------------------------- |
+| FE → BE | auction:join          | Gửi UUID phiên để theo dõi.                                     |
+| FE → BE | auction:leave         | Gửi UUID phiên để ngừng theo dõi.                               |
+| BE → FE | auction:updated       | Nhận auctionId và serverTime, rồi đọc lại chi tiết từ API.      |
+| BE → FE | notifications:changed | Chỉ gửi cho tài khoản đã xác thực; đọc lại danh sách thông báo. |
+
+Sau khi kết nối lại, tham gia phòng lại và đọc snapshot mới. Trong lúc mất mạng, không hiển thị một lượt chưa được máy chủ xác nhận như thể đã thành công. FE hiện gộp tín hiệu gần nhau và định kỳ đọc lại dữ liệu để tự phục hồi.
+
+## 7. Hai địa chỉ VNPAY cần phân biệt
+
+- IPN là thông báo máy chủ cổng gửi về BE. Chỉ xử lý khi chữ ký, merchant và số tiền hợp lệ. API trả HTTP 200 với JSON RspCode/Message theo giao thức VNPAY.
+- Return là lượt trình duyệt quay lại. API trả chuyển hướng về trang ví, không cộng tiền.
+
+Cùng một IPN thành công gửi lại chỉ được cộng một lần. RspCode 00 là đã xác nhận, 02 là yêu cầu đã được xác nhận trước đó, 01 không tìm thấy, 04 sai tiền, 97 sai chữ ký, 99 lỗi xử lý. Thông tin cấu hình ở [hướng dẫn phát triển](./02-PHAT-TRIEN.md).
+
+## 8. Đường dẫn tương thích của source gốc
+
+Source giữ một số API quản lý products, categories và đường dẫn bids/auctions để tương thích MVC cũ. Với UI hiện tại, ưu tiên auctions cho danh sách/chi tiết và POST auctions để tạo cả món hàng lẫn phiên. Mã sản phẩm và mã phiên là hai ID khác nhau. Nếu tạo phiên theo productId của API gốc, input tiền có thể là số nguyên theo hợp đồng cũ; không trộn hợp đồng đó với body của form tạo mới.
+
+**Đọc thêm:** [quy tắc sử dụng](./01-TONG-QUAN.md), [cách chạy source](./02-PHAT-TRIEN.md), [chi tiết dữ liệu](./04-CO-SO-DU-LIEU.md).
